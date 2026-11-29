@@ -10,7 +10,8 @@ When setting up or standardizing a repository, apply the following structure:
 ```text
 project-root/
 ├── README.md
-├── scripts/               # Application runtime scripts (workers, daemons, cron jobs)
+├── runners/ (or scripts/) # Host OS execution runners (low-level OS/distro packaging, flock, shutdown)
+├── src/<package_name>/    # Control plane package (Python 3.9+ pure stdlib state, crypto, network)
 ├── admin/                 # Management scripts (site-profile.sh, deploy.sh, upgrade.sh)
 ├── conf/                  # Canonical upstream configuration templates and defaults
 ├── site-conf/             # Concrete site profiles (containing real configs for each environment)

@@ -29,25 +29,26 @@ The control plane has been modernized from legacy Bash networking and cryptograp
 ```text
 updates-notify/
 ├── deploy.sh                      # Unified root installer with ensure_python_dependencies preflight
-├── updates_notify/                # Python 3.9+ pure standard library package
-│   ├── __init__.py                # Package version declaration (2.0.0)
-│   ├── cli.py                     # Unified CLI entrypoint (listen, notify, hc, action-btn, topic)
-│   ├── config.py                  # Inert config parser (validates 0600 and root ownership without source)
-│   ├── crypto.py                  # Single-pass HMAC-SHA256, 24h rotation window, persistent NonceStore
-│   ├── listener.py                # Streaming ntfy JSON daemon with fail-closed ACL & async worker lock
-│   ├── telemetry.py               # urllib.request ntfy and Healthchecks dispatcher
-│   └── topic_manager.py           # Structured topic and fleet secret generation/rotation engine
-├── scripts/                       # Operational worker scripts & thin wrappers (installed to /usr/local/bin)
-│   ├── build-zipapp.sh            # Automated builder for dist/updates-notify.pyz
+├── runners/                       # OS Execution Layer (Bash) -> installed to /opt/updates-notify/bin/
 │   ├── apply-all-updates.sh       # Full non-interactive package upgrade runner with flock lock
 │   ├── conditional-reboot.sh      # Reboot checks, maintenance window, exact process matching, flock lock
 │   ├── check-updates.sh           # Daily pending package scan and action button dispatcher
 │   ├── pending-updates-digest.sh  # Weekly digest notifier
 │   ├── post-boot-notify.sh        # Startup confirmation telemetry dispatcher
 │   ├── systemd-failure-notify.sh  # Service failure dispatcher with 600s cooldown & journal logs
+│   ├── build-zipapp.sh            # Automated builder for dist/updates-notify.pyz
 │   ├── common-telemetry.sh        # Backward-compatible wrapper delegating to updates-notify.pyz
 │   ├── remote-update-listener.sh  # Backward-compatible wrapper delegating to updates-notify.pyz listen
 │   └── generate-topic.sh          # Backward-compatible wrapper delegating to updates-notify.pyz topic
+├── src/
+│   └── updates_notify/            # Control Plane (Python 3.9+ pure standard library package)
+│       ├── __init__.py            # Package version declaration (2.0.0)
+│       ├── cli.py                 # Unified CLI entrypoint (listen, notify, hc, action-btn, topic)
+│       ├── config.py              # Inert config parser (validates 0600 and root ownership without source)
+│       ├── crypto.py              # Single-pass HMAC-SHA256, 24h rotation window, persistent NonceStore
+│       ├── listener.py            # Streaming ntfy JSON daemon with fail-closed ACL & async worker lock
+│       ├── telemetry.py           # urllib.request ntfy and Healthchecks dispatcher
+│       └── topic_manager.py       # Structured topic and fleet secret generation/rotation engine
 ├── conf/                          # Configuration templates & examples
 │   └── 99-local.conf.example      # Node configuration template
 ├── apt/apt.conf.d/                # Debian/Ubuntu unattended-upgrades local overrides
