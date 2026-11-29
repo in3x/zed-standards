@@ -73,3 +73,24 @@ install_file_safely() {
         return 0
     fi
 }
+
+# Safely creates or updates a symlink to an executable in /usr/local/bin or ~/.local/bin
+install_symlink() {
+    local target="$1"
+    local link_name="$2"
+
+    mkdir -p "$(dirname "$link_name")"
+    ln -sf "$target" "$link_name"
+    echo "   [SYMLINK] $link_name -> $target"
+}
+
+# Restores SELinux security context on target paths if SELinux is active (RHEL/CentOS)
+restorecon_if_selinux() {
+    local target_path="$1"
+    if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
+        if command -v restorecon >/dev/null 2>&1; then
+            restorecon -Rv "$target_path" >/dev/null 2>&1 || true
+            echo "   [SELINUX] Restored security contexts on $target_path"
+        fi
+    fi
+}

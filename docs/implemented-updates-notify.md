@@ -14,7 +14,8 @@ The control plane has been modernized from legacy Bash networking and cryptograp
 | :--- | :--- | :--- |
 | **Control Plane Migration** | Stateful networking, HMAC signing/verification, and config parsing migrated to Python 3.9+ (`updates_notify/`) | Python Script Conventions |
 | **Standalone Packaging** | Packaged into an executable zipapp (`updates-notify.pyz`) via `python3 -m zipapp` without third-party pip dependencies | Package Scaffolding |
-| **Backward Compatibility** | Existing entrypoints (`remote-update-listener.sh`, `generate-topic.sh`, `common-telemetry.sh`) maintained as thin wrappers in `scripts/` and `/usr/local/bin/` | Safe Operations |
+| **Package Hierarchy & Symlinks** | Self-contained `/opt/updates-notify/` (`bin/`, `libexec/`) with `/usr/local/bin` entrypoint symlinks and SELinux `restorecon` | Package Scaffolding |
+| **Backward Compatibility** | Existing entrypoints (`remote-update-listener.sh`, `generate-topic.sh`, `common-telemetry.sh`) maintained as thin wrappers in `scripts/`, installed to `/opt/updates-notify/bin/` and symlinked into `/usr/local/bin/` | Safe Operations |
 | **Concurrency Locks** | `apply-all-updates.sh` and `conditional-reboot.sh` enforce non-blocking kernel locks via `flock -n 9` on `/run/*.lock` | Script Conventions |
 | **Cryptographic Security** | Single-pass in-memory HMAC-SHA256 (`hmac.new()` & `hmac.compare_digest()`), persistent replay nonces (`/var/lib/updates-notify/consumed_nonces.json`, `0600`), and fail-closed `NTFY_VALID_USER` ACL | Security Invariants |
 | **Dual-Key Secret Rotation** | Routine rotation with 24h grace window (`--rotate-secret`) and immediate lockout with nonce cache flush (`--rotate-emergency`) | Zero-Downtime Operations |

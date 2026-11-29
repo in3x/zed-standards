@@ -22,19 +22,29 @@ project-root/
 
 ## Scaffolding & Installation Rules:
 
-1. **Target Hierarchy (Root vs. User Mode)**:
+1. **Target Hierarchy & The `/opt` + `/usr/local/bin` Symlink Pattern**:
    Explicitly display the detected target paths before performing changes:
 
    | Role | Root / System Mode | User Mode |
    | :--- | :--- | :--- |
-   | **Executables** | `/opt/<project>/bin` (or `/usr/local/bin` if already present) | `~/.local/bin/` |
+   | **Package Home** | `/opt/<project>/` | `~/.local/lib/<project>/` |
+   | **Executables & Runners** | `/opt/<project>/bin/` | `~/.local/bin/` |
+   | **Internal Libs / Zipapps**| `/opt/<project>/libexec/` | `~/.local/libexec/<project>/` |
+   | **Global Symlinks** | `/usr/local/bin/<cmd>` $\rightarrow$ `/opt/<project>/bin/<cmd>` | None (uses `~/.local/bin` in `$PATH`) |
    | **Configuration** | `/etc/<project>/` | `~/.config/<project>/` |
    | **Data / Storage** | `/var/lib/<project>/` | `~/.local/share/<project>/` |
 
-   - **Never deploy a `scripts/` directory to `/opt/<project>/`.** All executables in production live in `bin/`.
+   - **Self-Contained `/opt/<project>/`**: In system mode, all binaries, internal libraries, and zipapps reside self-contained under `/opt/<project>/`. Never deploy a raw `scripts/` directory to `/opt/<project>/`; all production executables live in `bin/` or `libexec/`.
+   - **Symlink Primary Entrypoints into `/usr/local/bin/`**:
+     - Create atomic symlinks from `/opt/<project>/bin/<cmd>` into `/usr/local/bin/<cmd>` (and zipapps to `/usr/local/bin/<app>`).
+     - **Why this is required**: Eliminates `$PATH` pollution (zero new `$PATH` entries needed since `/usr/local/bin` is in standard `$PATH`), works reliably across interactive shells, non-interactive scripts (`#!/bin/bash`), `sudo`, cron jobs, and systemd service units (`ExecStart=/usr/local/bin/...`).
+   - **SELinux & Permissions Guard**:
+     - On RHEL/CentOS systems where SELinux is active, execute `restorecon -Rv /opt/<project>` during installation so binaries receive valid `bin_t` contexts, preventing systemd execution blocks.
+     - Enforce `0755 root:root` for directories and executables.
+   - **Clean Lifecycle**: Uninstallation requires only removing the symlinks in `/usr/local/bin` and removing `/opt/<project>`.
 
-2. **Respectful `~/.bashrc.d` Provisioning**:
-   If the installed `bin` directory is not in `$PATH`:
+2. **Respectful `~/.bashrc.d` Provisioning (User Mode Fallback)**:
+   If running in User Mode or the installed `bin` directory is not in `$PATH`:
    - Bootstrap `~/.bashrc.d/` if missing.
    - **Never modify `~/.bashrc` silently.** If `~/.bashrc` lacks the `~/.bashrc.d/` loader:
      - Show the exact snippet to be added.

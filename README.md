@@ -252,7 +252,7 @@ Shared shell modules symlinked into `~/.local/lib/dev-bootstrap` and available t
 | **`lib-common.sh`** | Universal loader | Sources all `lib-*.sh` modules in a single line: `source ~/.local/lib/dev-bootstrap/lib-common.sh`. |
 | **`lib-platform.sh`** | Platform detection | `detect_os` (linux/darwin), `detect_arch` (x86_64/aarch64), `detect_arch_alias` (amd64/arm64), `detect_musl_target`. |
 | **`lib-site.sh`** | Site resolution | `resolve_site`, `resolve_or_create_site` (validates `$1` or displays sorted interactive menu). |
-| **`lib-deploy.sh`** | Safe deployment | `require_root`, `install_file_safely` (`cmp -s` check, diff prompt `[y/d/n/c]`, permissions). |
+| **`lib-deploy.sh`** | Safe deployment | `require_root`, `install_file_safely` (`cmp -s` check, diff prompt `[y/d/n/c]`, permissions), `install_symlink`, `restorecon_if_selinux`. |
 | **`lib-secret.sh`** | Secrets & Passphrases | `generate_diceware_passphrase` (~75 bits entropy), `proof_of_capture_ceremony`. (Self-contained for host or Cloud-Init injection). |
 | **`lib-cidata.sh`** | Cloud-Init ISOs | `build_nocloud_iso` (assembles NoCloud cidata ISO images using `genisoimage`, `mkisofs`, or `xorriso`). |
 | **`lib-telemetry.sh`** | Telemetry & Alerts | `provision_ping_hc` (Healthchecks.io), `provision_send_ntfy` (ntfy.sh push alerts), `provision_failure_handler` (ERR trap). |

@@ -60,17 +60,23 @@
   1. If site argument is passed on CLI (`$1`), validate and use it directly.
   2. If omitted, present an interactive numbered menu listing profiles from `site-conf/`.
 
-## Installation Targets: Root vs. User Mode
-Always explicitly display the chosen target paths to the user.
+## Installation Targets: Root vs. User Mode & The `/opt` Symlink Standard
+Always explicitly display the chosen target paths to the user before applying changes.
 
 - **System Mode (Run as Root / Sudo)**:
-  - Executables: `/opt/<project>/bin` (or `/usr/local/bin` only if already present there).
-  - Configuration: `/etc/<project>/`.
-  - Data: `/var/lib/<project>/`.
-  - Note: Never deploy a `scripts/` directory to `/opt/<project>/`. All executables go into `bin/`.
+  - **Self-Contained Home**: `/opt/<project>/`
+  - **Executables & Runners**: `/opt/<project>/bin/`
+  - **Internal Libs & Zipapps**: `/opt/<project>/libexec/`
+  - **Universal Symlinks**: `/usr/local/bin/<cmd>` $\rightarrow$ `/opt/<project>/bin/<cmd>`
+  - **Configuration**: `/etc/<project>/`
+  - **Data / Storage**: `/var/lib/<project>/`
+  - **Architecture Rationale**: All application assets reside strictly self-contained within `/opt/<project>/`. Primary command entrypoints and runners are symlinked into `/usr/local/bin/`. This eliminates `$PATH` pollution (since `/usr/local/bin` is already in global `$PATH`), works seamlessly across interactive shells, non-interactive scripts (`#!/bin/bash`), `sudo`, cron, and systemd units (`ExecStart=/usr/local/bin/...`), and ensures uninstallation is as simple as unlinking and running `rm -rf /opt/<project>`.
+  - **SELinux & Permissions Guard**: On RHEL/CentOS systems where SELinux is active, installers must execute `restorecon -Rv /opt/<project>` to ensure binaries receive the `bin_t` context, avoiding systemd execution denials. Directory and executable permissions must be enforced at `0755 root:root`.
+  - **Note**: Never deploy an unorganized `scripts/` directory directly to `/opt/<project>/`. Production executables must reside in `bin/` or `libexec/`.
 
 - **User Mode (Run as Regular User)**:
   - Executables: `~/.local/bin/`.
+  - Internal Libraries: `~/.local/lib/<project>/`.
   - Configuration: `~/.config/<project>/`.
   - Data: `~/.local/share/<project>/`.
 
