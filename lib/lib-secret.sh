@@ -39,7 +39,7 @@ generate_diceware_passphrase() {
         echo "${words}-${formatted_digits}"
     else
         # High-entropy fallback without wordlists
-        LC_ALL=C tr -dc 'A-Za-z0-9!#$%*+,-.:=?@^_' </dev/urandom 2>/dev/null | head -c 26
+        LC_ALL=C tr -dc 'A-Za-z0-9_-' </dev/urandom 2>/dev/null | head -c 32
     fi
 }
 

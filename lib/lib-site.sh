@@ -8,6 +8,10 @@ resolve_site() {
     local site_conf_dir="${2:-${REPO_ROOT:-.}/site-conf}"
 
     if [[ -n "$target_site" ]]; then
+        if [[ ! "$target_site" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            echo "[-] Error: Invalid site ID '$target_site'. Use alphanumeric, hyphen, or underscore." >&2
+            return 1
+        fi
         if [[ ! -d "$site_conf_dir/$target_site" ]]; then
             echo "[-] Error: Site profile '$target_site' not found in $site_conf_dir." >&2
             return 1
@@ -21,7 +25,8 @@ resolve_site() {
         return 1
     fi
 
-    local sites=($(find "$site_conf_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort))
+    local -a sites=()
+    mapfile -t sites < <(find "$site_conf_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort)
     if [[ ${#sites[@]} -eq 0 ]]; then
         echo "[-] Error: No site profiles found in $site_conf_dir." >&2
         return 1
@@ -44,12 +49,17 @@ resolve_or_create_site() {
     local site_conf_dir="${2:-${REPO_ROOT:-.}/site-conf}"
 
     if [[ -n "$target_site" ]]; then
+        if [[ ! "$target_site" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            echo "[-] Error: Invalid site ID '$target_site'. Use alphanumeric, hyphen, or underscore." >&2
+            return 1
+        fi
         echo "$target_site"
         return 0
     fi
 
     mkdir -p "$site_conf_dir"
-    local sites=($(find "$site_conf_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort))
+    local -a sites=()
+    mapfile -t sites < <(find "$site_conf_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort)
 
     echo "Select a site profile to manage:" >&2
     local count=0

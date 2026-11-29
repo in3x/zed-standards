@@ -21,13 +21,13 @@ build_nocloud_iso() {
 
     mkdir -p "$(dirname "$output_iso")"
 
-    local iso_cmd=""
+    local -a iso_cmd=()
     if command -v genisoimage &>/dev/null; then
-        iso_cmd="genisoimage -output $output_iso -volid cidata -rational-rock -translation-table"
+        iso_cmd=(genisoimage -output "$output_iso" -volid cidata -rational-rock -translation-table)
     elif command -v mkisofs &>/dev/null; then
-        iso_cmd="mkisofs -output $output_iso -volid cidata -rational-rock -translation-table"
+        iso_cmd=(mkisofs -output "$output_iso" -volid cidata -rational-rock -translation-table)
     elif command -v xorrisofs &>/dev/null; then
-        iso_cmd="xorrisofs -output $output_iso -volid cidata -rational-rock"
+        iso_cmd=(xorrisofs -output "$output_iso" -volid cidata -rational-rock)
     else
         echo "[-] Error: Neither genisoimage, mkisofs, nor xorriso is installed." >&2
         echo "    Install on Ubuntu/Debian with: sudo apt-get install -y genisoimage" >&2
@@ -35,6 +35,10 @@ build_nocloud_iso() {
     fi
 
     echo "[+] Building NoCloud ISO: $output_iso"
-    $iso_cmd -J "$user_data" "$meta_data" >/dev/null 2>&1
+    local iso_err
+    if ! iso_err=$("${iso_cmd[@]}" -J "$user_data" "$meta_data" 2>&1); then
+        echo "[-] Error: Failed to generate NoCloud ISO: $iso_err" >&2
+        return 1
+    fi
     echo "[OK] Created ISO: $output_iso"
 }

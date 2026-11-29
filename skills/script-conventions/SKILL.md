@@ -31,6 +31,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 resolve_site() {
     local target_site="${1:-}"
     if [[ -n "$target_site" ]]; then
+        if [[ ! "$target_site" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            echo "[-] Error: Invalid site ID '$target_site'. Use alphanumeric, hyphen, or underscore." >&2
+            exit 1
+        fi
         if [[ ! -d "$REPO_ROOT/site-conf/$target_site" ]]; then
             echo "[-] Error: Site profile 'site-conf/$target_site' does not exist." >&2
             exit 1
@@ -39,7 +43,8 @@ resolve_site() {
         return
     fi
 
-    local sites=($(find "$REPO_ROOT/site-conf" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort))
+    local -a sites=()
+    mapfile -t sites < <(find "$REPO_ROOT/site-conf" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort)
     if [[ ${#sites[@]} -eq 0 ]]; then
         echo "[-] Error: No site profiles found in site-conf/." >&2
         exit 1
