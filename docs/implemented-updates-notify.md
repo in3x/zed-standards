@@ -2,45 +2,64 @@
 
 ## 1. Executive Summary
 
-`updates-notify` provides fleet-wide automated security updates, unattended upgrade hooks, and conditional reboot orchestration. 
+`updates-notify` provides fleet-wide automated security updates, unattended upgrade hooks, and conditional reboot orchestration across Ubuntu 22.04+ and RHEL 9+ systems (Python 3.9+ baseline).
 
-While its operational logic was sound, the repository had several structural inconsistencies: the deployment script was located in the root directory, package manager configuration templates were scattered at the top level, unit files were duplicated across two separate directories, and scripts did not follow the `<app>-<function>.sh` naming convention.
-
----
-
-## 2. Standards Compliance & Changes Implemented
-
-| Area | Previous State | New Compliant State | Standard Reference |
-| :--- | :--- | :--- | :--- |
-| **Admin Script Location** | `deploy.sh` in repository root | Moved to `admin/updates-deploy.sh` | `package-scaffolding` |
-| **Script Naming** | Lacked `<app>-` prefix (`conditional-reboot.sh`, etc.) | Renamed to `updates-reboot.sh`, `updates-apt-telemetry.sh`, `updates-failure-notify.sh`, `updates-telemetry-common.sh` | `script-conventions` |
-| **Backward Compatibility** | Direct file paths in `/usr/local/bin/` | `updates-deploy.sh` creates symlinks in `/usr/local/bin` (e.g. `conditional-reboot.sh -> updates-reboot.sh`) to ensure existing timers and APT hooks continue running | Safe Operations |
-| **Package Templates** | `apt/` and `dnf/` scattered at root | Reorganized under `conf/apt/` and `conf/dnf/` | `package-scaffolding` |
-| **Duplicate Unit Definitions** | Both `units/` and `systemd/system/` existed with diverging contents | Removed duplicate/outdated `systemd/` directory; `units/` is canonical | Clean Scaffolding |
-| **Shared Platform Library** | Re-implemented `install_file_safely` and inline telemetry | Sources `lib-deploy.sh` and `lib-telemetry.sh` from `~/.local/lib/dev-bootstrap` | Developer Platform Library |
-| **Repository Hygiene** | `#README.md#` and `common-telemetry.sh~` committed | Deleted stray lock/backup files, added `.gitignore` | Version Control Hygiene |
+The control plane has been modernized from legacy Bash networking and cryptography scripts into a zero-dependency, pure Python 3.9+ standard library package (`updates_notify/`) packaged into a standalone executable zipapp (`/usr/local/libexec/updates-notify.pyz`). Operational host-level runners remain thin, audited Bash scripts with kernel concurrency locks and backward-compatible wrappers.
 
 ---
 
-## 3. New Repository Layout
+## 2. Standards Compliance & Architecture
+
+| Area | Architecture & Implementation | Standard Reference |
+| :--- | :--- | :--- |
+| **Control Plane Migration** | Stateful networking, HMAC signing/verification, and config parsing migrated to Python 3.9+ (`updates_notify/`) | Python Script Conventions |
+| **Standalone Packaging** | Packaged into an executable zipapp (`updates-notify.pyz`) via `python3 -m zipapp` without third-party pip dependencies | Package Scaffolding |
+| **Backward Compatibility** | Existing entrypoints (`remote-update-listener.sh`, `generate-topic.sh`, `common-telemetry.sh`) maintained as thin wrappers in `scripts/` and `/usr/local/bin/` | Safe Operations |
+| **Concurrency Locks** | `apply-all-updates.sh` and `conditional-reboot.sh` enforce non-blocking kernel locks via `flock -n 9` on `/run/*.lock` | Script Conventions |
+| **Cryptographic Security** | Single-pass in-memory HMAC-SHA256 (`hmac.new()` & `hmac.compare_digest()`), persistent replay nonces (`/var/lib/updates-notify/consumed_nonces.json`, `0600`), and fail-closed `NTFY_VALID_USER` ACL | Security Invariants |
+| **Dual-Key Secret Rotation** | Routine rotation with 24h grace window (`--rotate-secret`) and immediate lockout with nonce cache flush (`--rotate-emergency`) | Zero-Downtime Operations |
+| **Failure Quarantine & Diagnostics** | Unit crash notifier (`systemd-failure-notify.sh`) enforces a 600s per-unit cooldown, attaches last 10 lines of `journalctl`, and isolates non-package crashes from `/run/package-update.failed` | Resilience & Observability |
+| **Platform Provisioning Libraries** | `lib-telemetry.sh` (renamed functions to avoid runtime collision, token hidden from `/proc`), `lib-site.sh` (regex traversal guard and `mapfile`), `lib-cidata.sh` (array execution and error logging), `lib-secret.sh` (safe 32-char alphanumeric fallback) | Platform Libraries |
+
+---
+
+## 3. Repository Layout
 
 ```text
 updates-notify/
-├── admin/
-│   └── updates-deploy.sh          # Stage 2 deployment script (run as root)
-├── scripts/                       # Operational worker scripts (installed to /usr/local/bin)
-│   ├── updates-reboot.sh          # Core reboot checks, process locks, and dispatch
-│   ├── updates-apt-telemetry.sh   # Unattended-upgrades post-install telemetry
-│   ├── updates-failure-notify.sh  # Systemd OnFailure notification dispatcher
-│   └── updates-telemetry-common.sh # Shared healthchecks and ntfy alerting library
-├── conf/                          # Upstream canonical configurations & package manager overrides
-│   ├── 99-local.conf.example      # Node configuration template
-│   ├── apt/apt.conf.d/            # Debian/Ubuntu unattended-upgrades configuration
-│   └── dnf/                       # RHEL/Rocky DNF automatic configuration
-└── units/                         # Systemd service and timer definitions
-    ├── conditional-reboot.service
-    ├── conditional-reboot.timer
-    └── failure-notification@.service
+├── deploy.sh                      # Unified root installer with ensure_python_dependencies preflight
+├── updates_notify/                # Python 3.9+ pure standard library package
+│   ├── __init__.py                # Package version declaration (2.0.0)
+│   ├── cli.py                     # Unified CLI entrypoint (listen, notify, hc, action-btn, topic)
+│   ├── config.py                  # Inert config parser (validates 0600 and root ownership without source)
+│   ├── crypto.py                  # Single-pass HMAC-SHA256, 24h rotation window, persistent NonceStore
+│   ├── listener.py                # Streaming ntfy JSON daemon with fail-closed ACL & async worker lock
+│   ├── telemetry.py               # urllib.request ntfy and Healthchecks dispatcher
+│   └── topic_manager.py           # Structured topic and fleet secret generation/rotation engine
+├── scripts/                       # Operational worker scripts & thin wrappers (installed to /usr/local/bin)
+│   ├── build-zipapp.sh            # Automated builder for dist/updates-notify.pyz
+│   ├── apply-all-updates.sh       # Full non-interactive package upgrade runner with flock lock
+│   ├── conditional-reboot.sh      # Reboot checks, maintenance window, exact process matching, flock lock
+│   ├── check-updates.sh           # Daily pending package scan and action button dispatcher
+│   ├── pending-updates-digest.sh  # Weekly digest notifier
+│   ├── post-boot-notify.sh        # Startup confirmation telemetry dispatcher
+│   ├── systemd-failure-notify.sh  # Service failure dispatcher with 600s cooldown & journal logs
+│   ├── common-telemetry.sh        # Backward-compatible wrapper delegating to updates-notify.pyz
+│   ├── remote-update-listener.sh  # Backward-compatible wrapper delegating to updates-notify.pyz listen
+│   └── generate-topic.sh          # Backward-compatible wrapper delegating to updates-notify.pyz topic
+├── conf/                          # Configuration templates & examples
+│   └── 99-local.conf.example      # Node configuration template
+├── apt/apt.conf.d/                # Debian/Ubuntu unattended-upgrades local overrides
+├── dnf/                           # RHEL/CentOS DNF automatic local overrides
+├── units/                         # Canonical systemd service and timer definitions
+│   ├── check-updates.service / .timer
+│   ├── conditional-reboot.service / .timer
+│   ├── failure-notification@.service
+│   ├── pending-updates-digest.service / .timer
+│   ├── post-boot-notify.service
+│   └── remote-update-listener.service
+└── tests/                         # Automated security and regression test suite
+    └── test_security.py           # 15 unit tests (config security, HMAC, replay, ACL, unsigned rejection)
 ```
 
 ---
@@ -48,5 +67,6 @@ updates-notify/
 ## 4. Verification
 
 - All shell scripts passed `bash -n` syntax validation.
-- Internal sourcing paths updated between scripts (`updates-reboot.sh` $\rightarrow$ `updates-telemetry-common.sh`).
-- Updated `README.md` with new layout tree and execution paths.
+- All systemd units and timers passed `systemd-analyze verify`.
+- Python unit test suite passed: 15/15 unit tests running via `python3 -m unittest discover -s tests`.
+- Executable zipapp verified: `./dist/updates-notify.pyz --version` outputs `updates-notify 2.0.0`.
