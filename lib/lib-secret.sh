@@ -43,6 +43,23 @@ generate_diceware_passphrase() {
     fi
 }
 
+# Generates a human-friendly <adjective>-<noun> petname identifier
+generate_friendly_name() {
+    local adjectives=(
+        "amber" "bold" "bright" "calm" "cedar" "clever" "crisp" "eager"
+        "frost" "gentle" "golden" "keen" "lunar" "noble" "quiet" "rapid"
+        "rustic" "silver" "solar" "subtle" "swift" "tidal" "valiant" "vivid" "warm"
+    )
+    local nouns=(
+        "beacon" "canyon" "cliff" "comet" "falcon" "fjord" "forest" "glacier"
+        "harbor" "haven" "island" "meadow" "orbit" "peak" "pine" "quarry"
+        "ridge" "river" "shadow" "spire" "summit" "tundra" "valley" "voyage" "zephyr"
+    )
+    local adj="${adjectives[$((RANDOM % ${#adjectives[@]}))]}"
+    local noun="${nouns[$((RANDOM % ${#nouns[@]}))]}"
+    echo "${adj}-${noun}"
+}
+
 # Interactive Proof-of-Capture Ceremony
 # Forces operator to safely store the credential and verify it by re-entering.
 proof_of_capture_ceremony() {

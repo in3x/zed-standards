@@ -66,3 +66,13 @@ detect_musl_target() {
             ;;
     esac
 }
+
+# Returns 0 if current shell is interactive, 1 otherwise
+is_interactive_shell() {
+    [[ $- == *i* ]]
+}
+
+# Returns 0 if session is connected over SSH, 1 otherwise
+is_ssh_session() {
+    [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}" ]]
+}
