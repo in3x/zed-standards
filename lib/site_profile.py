@@ -12,10 +12,9 @@ import os
 import re
 import secrets
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
 
 # ==============================================================================
 # 1. Deterministic Site Resolution
@@ -23,7 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 def resolve_or_create_site(
     site_conf_dir: Path,
-    cli_site: Optional[str] = None,
+    cli_site: str | None = None,
     allow_create: bool = True,
 ) -> str:
     """
@@ -42,7 +41,7 @@ def resolve_or_create_site(
         return clean_site
 
     # 2. Collect existing site directories
-    sites: List[str] = sorted(
+    sites: list[str] = sorted(
         [d.name for d in site_conf_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
     )
 
@@ -58,7 +57,7 @@ def resolve_or_create_site(
     for idx, site in enumerate(sites, start=1):
         print(f"  {idx}) {site}", file=sys.stderr)
 
-    create_option_index: Optional[int] = None
+    create_option_index: int | None = None
     if allow_create:
         create_option_index = len(sites) + 1
         print(f"  {create_option_index}) [Create new profile]", file=sys.stderr)
@@ -91,17 +90,17 @@ def resolve_or_create_site(
 
 @dataclass
 class IniParsed:
-    lines: List[str]
-    root_keys: List[str] = field(default_factory=list)
-    sections: Dict[str, List[str]] = field(default_factory=dict)
+    lines: list[str]
+    root_keys: list[str] = field(default_factory=list)
+    sections: dict[str, list[str]] = field(default_factory=dict)
 
 
 def parse_ini_structure(content: str) -> IniParsed:
     """Parses raw INI text into ordered lines, root keys, and section keys."""
     lines = content.splitlines()
-    root_keys: List[str] = []
-    sections: Dict[str, List[str]] = {}
-    current_sec: Optional[str] = None
+    root_keys: list[str] = []
+    sections: dict[str, list[str]] = {}
+    current_sec: str | None = None
 
     for line in lines:
         stripped = line.strip()
@@ -121,7 +120,7 @@ def parse_ini_structure(content: str) -> IniParsed:
     return IniParsed(lines=lines, root_keys=root_keys, sections=sections)
 
 
-def merge_ini(template_text: str, site_text: str) -> Tuple[str, List[str], List[Tuple[str, str]]]:
+def merge_ini(template_text: str, site_text: str) -> tuple[str, list[str], list[tuple[str, str]]]:
     """
     Non-destructively merges template defaults into existing site INI text.
     Preserves all site customizations, comments, and whitespace.
@@ -131,8 +130,8 @@ def merge_ini(template_text: str, site_text: str) -> Tuple[str, List[str], List[
     s_parsed = parse_ini_structure(site_text)
 
     result_lines = list(s_parsed.lines)
-    added_sections: List[str] = []
-    added_keys: List[Tuple[str, str]] = []
+    added_sections: list[str] = []
+    added_keys: list[tuple[str, str]] = []
 
     # 1. Check missing root keys
     for key in t_parsed.root_keys:
@@ -140,7 +139,7 @@ def merge_ini(template_text: str, site_text: str) -> Tuple[str, List[str], List[
             # Find the template line for this key
             for line in t_parsed.lines:
                 stripped = line.strip()
-                if stripped.startswith(key + " ") or stripped.startswith(key + "="):
+                if stripped.startswith((key + " ", key + "=")):
                     # Insert before the first section header in result
                     insert_idx = len(result_lines)
                     for idx, r_line in enumerate(result_lines):
@@ -155,7 +154,7 @@ def merge_ini(template_text: str, site_text: str) -> Tuple[str, List[str], List[
     for sec_name, sec_keys in t_parsed.sections.items():
         if sec_name not in s_parsed.sections:
             # Whole section is missing: extract the entire block from template
-            section_block: List[str] = []
+            section_block: list[str] = []
             in_section = False
             for line in t_parsed.lines:
                 stripped = line.strip()
@@ -177,13 +176,13 @@ def merge_ini(template_text: str, site_text: str) -> Tuple[str, List[str], List[
             existing_sec_keys = s_parsed.sections[sec_name]
             for key in sec_keys:
                 if key not in existing_sec_keys:
-                    key_line: Optional[str] = None
+                    key_line: str | None = None
                     in_section = False
                     for line in t_parsed.lines:
                         stripped = line.strip()
                         if stripped.startswith("[") and stripped.endswith("]"):
                             in_section = (stripped[1:-1].strip() == sec_name)
-                        elif in_section and (stripped.startswith(key + " ") or stripped.startswith(key + "=")):
+                        elif in_section and stripped.startswith((key + " ", key + "=")):
                             key_line = line
                             break
 
@@ -212,7 +211,7 @@ def generate_secret_token(nbytes: int = 32) -> str:
 # 4. CLI Entry Point
 # ==============================================================================
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Universal Site Profile Manager (Stage 1 Lifecycle)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
