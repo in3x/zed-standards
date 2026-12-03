@@ -161,6 +161,18 @@ link_dev_bootstrap_lib() {
 
 link_dev_bootstrap_lib
 
+# 4. Link target-switch CLI utility into ~/.local/bin
+link_target_switch_cli() {
+    local target_switch_src="$SCRIPT_DIR/target-switch.sh"
+    if [[ -f "$target_switch_src" ]]; then
+        mkdir -p "$BIN_DIR"
+        ln -sfn "$target_switch_src" "$BIN_DIR/target-switch"
+        echo "[+] Linked CLI utility: $BIN_DIR/target-switch -> $target_switch_src"
+    fi
+}
+
+link_target_switch_cli
+
 echo ""
 echo "===================================================================="
 if [[ "$LIB_ONLY" == true ]]; then

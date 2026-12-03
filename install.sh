@@ -229,6 +229,13 @@ link_global() {
         echo "    [+] Linked shared library: $user_lib_dir/dev-bootstrap -> $REPO_DIR/lib"
     fi
 
+    if [[ -f "$REPO_DIR/admin/target-switch.sh" ]]; then
+        local user_bin_dir="${HOME}/.local/bin"
+        mkdir -p "$user_bin_dir"
+        ln -sfn "$REPO_DIR/admin/target-switch.sh" "$user_bin_dir/target-switch"
+        echo "    [+] Linked CLI utility: $user_bin_dir/target-switch -> $REPO_DIR/admin/target-switch.sh"
+    fi
+
     # Check for client-remote architecture warning
     if grep -qi microsoft /proc/version 2>/dev/null || [[ -n "${SSH_CONNECTION:-}" ]]; then
         echo ""

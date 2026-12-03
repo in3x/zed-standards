@@ -20,10 +20,10 @@
 - **Remote Testing via SSH**:
   - Discover the active target host via the floating `target` remote in Jujutsu:
     ```bash
-    TARGET_HOST=$(~/Projects/zed-standards/admin/target-switch.sh --current)
+    TARGET_HOST=$(target-switch --current 2>/dev/null || ~/Projects/zed-standards/admin/target-switch.sh --current)
     ```
     *(or parse `jj git remote list | awk '/^target / {print $2}'`)*
-  - If no `target` remote is configured, ask the operator which test host to use or run `admin/target-switch.sh <host>`.
+  - If no `target` remote is configured, ask the operator which test host to use or run `target-switch <host>`.
   - Run tests, deployments, and verification checks on the resolved target host from WSL via SSH:
     ```bash
     ssh "$TARGET_HOST" "<command>"

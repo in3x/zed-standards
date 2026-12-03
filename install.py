@@ -202,7 +202,18 @@ def link_global() -> int:
     # 3. Shared Library (~/.local/lib/dev-bootstrap)
     link_lib_only()
 
-    # 4. Check for client-remote architecture notice
+    # 4. CLI Utilities (~/.local/bin/target-switch)
+    target_switch_src = REPO_DIR / "admin" / "target-switch.sh"
+    if target_switch_src.is_file():
+        user_bin_dir = Path.home() / ".local" / "bin"
+        user_bin_dir.mkdir(parents=True, exist_ok=True)
+        dest_bin = user_bin_dir / "target-switch"
+        if dest_bin.is_symlink() or dest_bin.exists():
+            dest_bin.unlink()
+        dest_bin.symlink_to(target_switch_src)
+        print(f"    [+] Linked CLI utility: {dest_bin} -> {target_switch_src}")
+
+    # 5. Check for client-remote architecture notice
     is_wsl = False
     proc_ver = Path("/proc/version")
     if proc_ver.is_file():
