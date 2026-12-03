@@ -165,8 +165,10 @@ When developing on a Dev Host, e.g. Debian/Ubuntu or WSL (Tier 2), but targeting
        C --> D{JJ on Remote Target?}
        
        D -- Missing / Stale --> E[Stream admin/jj-install.sh via SSH]
-       D -- Up to Date --> F{Project Exists on Target?}
-       E --> F
+       D -- Up to Date --> E2{Git on Target?}
+       E --> E2
+       E2 -- Missing --> E3[Error: Prompt to install git / git-core]
+       E2 -- Present --> F{Project Exists on Target?}
 
        %% COLD SETUP
        F -- No --> G[Seed Project to Target via rsync]

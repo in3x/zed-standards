@@ -287,6 +287,19 @@ REMOTE_JJ_VER=$(ssh "$SSH_TARGET" "$REMOTE_JJ --version 2>/dev/null" || true)
 echo "    [+] Detected on target: $REMOTE_JJ_VER ($REMOTE_JJ)"
 
 # ------------------------------------------------------------------------------
+# 5b. Verify Git (git-receive-pack) on Remote Target
+# ------------------------------------------------------------------------------
+echo "[*] Verifying Git transport capability on $SSH_TARGET..."
+if ! ssh "$SSH_TARGET" "command -v git-receive-pack >/dev/null 2>&1"; then
+    echo "[-] Error: 'git-receive-pack' is not installed on $SSH_TARGET." >&2
+    echo "    Git is required on the target host to receive pushes over SSH." >&2
+    echo "    Please install it on the target host:" >&2
+    echo "      RHEL/CentOS:   sudo dnf install -y git-core" >&2
+    echo "      Debian/Ubuntu: sudo apt-get install -y git" >&2
+    exit 1
+fi
+
+# ------------------------------------------------------------------------------
 # 6. Branch: Cold Path (First Time) vs. Warm Path (Normal Switch)
 # ------------------------------------------------------------------------------
 REMOTE_REPO_READY=$(ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.jj' ] || [ -d '${REMOTE_PATH}/.git' ] && echo 'yes' || echo 'no'")
