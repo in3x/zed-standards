@@ -158,6 +158,9 @@ When developing on a Dev Host, e.g. Debian/Ubuntu or WSL (Tier 2), but targeting
 4. **Switching Between Multiple Test Target Hosts (`admin/target-switch.sh`)**:
    When testing across multiple remote nodes (e.g. `lake`, `pond`, `monk8`), managing separate JJ remotes creates friction and configuration clutter. The [`admin/target-switch.sh`](#admintarget-switchsh) tool manages a single, floating **`target`** remote in Jujutsu, automates host bootstrap, and cryptographically verifies the remote tree.
 
+   **Per-Repository Isolation (Parallel Multi-Target Testing)**:
+   Because Git and Jujutsu remotes are strictly local to each repository (`<repo>/.jj/repo/store/git/config`), `target-switch` operates on a per-workspace basis. You can set Repository A (`systemd-lic-server`) to target `monk8` while setting Repository B (`gitea-config`) to target `lake`, and test both in parallel with zero crosstalk or shared state leakage.
+
    ```mermaid
    flowchart TD
        A[Run target-switch host] --> B[Check WSL JJ Version & Cache Reminder]
