@@ -341,14 +341,15 @@ Manages the floating `target` remote in Jujutsu, handles switching between test 
 
 **Usage:**
 ```bash
-./admin/target-switch.sh [OPTIONS] [TARGET_HOST]
+./admin/target-switch.sh [OPTIONS] [USER@][TARGET_HOST]
 ```
 
 **Options & Flags:**
 | Option | Description |
 | :--- | :--- |
-| `TARGET_HOST` | Hostname or SSH alias (e.g., `lake`, `monk8`). If omitted, presents an interactive menu from `~/.ssh/config`. |
-| `-c, --current, --show` | Displays the currently active target host and exits. |
+| `TARGET_HOST` | Hostname, SSH alias, or `user@host` (e.g., `lake`, `eric@monk8`). If omitted, presents an interactive menu from `~/.ssh/config`. |
+| `-u, --user <USER>` | Remote SSH username (defaults to `eric`, or as configured in `~/.ssh/config`). |
+| `-c, --current, --show` | Displays the currently active target (`user@host`) and exits. |
 | `-p, --project <PATH>` | Local project repository path (defaults to current working directory). |
 | `-b, --bookmark <NAME>` | Tracking bookmark to push/sync (default: `main`). |
 | `-r, --remote-dir <DIR>` | Custom remote directory path (default: `/home/<user>/Projects/<project>`). |
@@ -357,14 +358,14 @@ Manages the floating `target` remote in Jujutsu, handles switching between test 
 
 **Examples:**
 ```bash
-# Query active target host
+# Query active target (outputs e.g. eric@monk8)
 ./admin/target-switch.sh --current
 
-# Switch active target to monk8 and sync main bookmark
+# Switch active target to monk8 (defaults to user eric)
 ./admin/target-switch.sh monk8
 
-# Switch to lake and sync a specific feature bookmark
-./admin/target-switch.sh lake -b feature-auth
+# Switch explicitly specifying user and bookmark
+./admin/target-switch.sh eric@lake -b feature-auth
 
 # Interactive host selection menu
 ./admin/target-switch.sh

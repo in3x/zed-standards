@@ -11,17 +11,18 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 show_help() {
     cat <<EOF
-Usage: $(basename "$0") [OPTIONS] [TARGET_HOST]
+Usage: $(basename "$0") [OPTIONS] [USER@][TARGET_HOST]
 
 Switches the active test target host, configures the 'target' remote in Jujutsu,
 synchronizes the workspace, and cryptographically verifies the remote commit tree.
 
 Arguments:
-  TARGET_HOST           SSH hostname or alias (e.g., lake, monk8, pond).
+  TARGET_HOST           SSH hostname, alias, or user@host (e.g., eric@lake, monk8).
                         If omitted, presents an interactive menu from ~/.ssh/config.
 
 Options:
-  -c, --current, --show Display the currently active target host and exit.
+  -u, --user <USER>     Remote SSH username (default: eric, or from ~/.ssh/config).
+  -c, --current, --show Display the currently active target (user@host) and exit.
   -p, --project <PATH>  Path to the local project repository (default: current directory).
   -b, --bookmark <NAME> Tracking bookmark to push/sync (default: main).
   -r, --remote-dir <DIR> Custom remote base directory (default: ~/Projects/<pkg>).
@@ -29,14 +30,16 @@ Options:
   -h, --help            Show this help message.
 
 Examples:
-  $(basename "$0") --current               # Show currently active target host
-  $(basename "$0") monk8                   # Switch active target to monk8
-  $(basename "$0") lake -b feature-auth   # Switch to lake and sync feature-auth bookmark
+  $(basename "$0") --current               # Show currently active target (e.g. eric@monk8)
+  $(basename "$0") monk8                   # Switch active target to monk8 (user: eric)
+  $(basename "$0") eric@lake               # Switch to lake explicitly as user eric
+  $(basename "$0") -u eric pond -b test    # Switch to pond as eric with test bookmark
   $(basename "$0")                        # Interactive host menu
 EOF
 }
 
 TARGET_HOST=""
+TARGET_USER="${TARGET_USER:-}"
 PROJECT_PATH="."
 BOOKMARK="main"
 CUSTOM_REMOTE_DIR=""
@@ -48,6 +51,10 @@ while [[ $# -gt 0 ]]; do
         -h|--help)
             show_help
             exit 0
+            ;;
+        -u|--user)
+            TARGET_USER="$2"
+            shift 2
             ;;
         -c|--current|--show)
             SHOW_CURRENT=true
@@ -120,8 +127,8 @@ if [[ "$SHOW_CURRENT" == true ]]; then
         exit 1
     fi
     raw_url=$(echo "$target_line" | awk '{print $2}')
-    current_host=$(echo "$raw_url" | sed -E 's|^ssh://([^/@]+@)?([^/:]+).*|\2|; s|^([^/@]+@)?([^/:]+):.*|\2|')
-    echo "$current_host"
+    current_target=$(echo "$raw_url" | sed -E 's|^ssh://([^/:]+).*|\1|')
+    echo "$current_target"
     exit 0
 fi
 
@@ -202,71 +209,87 @@ if [[ -z "$TARGET_HOST" ]]; then
     fi
 fi
 
+# Parse user@host if provided in TARGET_HOST
+if [[ "$TARGET_HOST" =~ ^([^@]+)@(.+)$ ]]; then
+    TARGET_USER="${BASH_REMATCH[1]}"
+    TARGET_HOST="${BASH_REMATCH[2]}"
+fi
+
+# If TARGET_USER is still empty, query ~/.ssh/config for specified host
+if [[ -z "$TARGET_USER" ]]; then
+    cfg_user=$(ssh -G "$TARGET_HOST" 2>/dev/null | awk '/^user / {print $2}' || true)
+    if [[ -n "$cfg_user" && "$cfg_user" != "$USER" ]]; then
+        TARGET_USER="$cfg_user"
+    fi
+fi
+
+# Fallback default: if user is still empty (or matched local WSL user 'ubuntu'), default to 'eric'
+TARGET_USER="${TARGET_USER:-eric}"
+SSH_TARGET="${TARGET_USER}@${TARGET_HOST}"
+
 echo "===================================================================="
 echo " Target Host Switcher"
 echo "===================================================================="
 echo " Project:     $PROJECT_NAME ($PROJECT_ROOT)"
 echo " Target Host: $TARGET_HOST"
+echo " Remote User: $TARGET_USER ($SSH_TARGET)"
 echo " Bookmark:    $BOOKMARK"
 echo "===================================================================="
 
 # ------------------------------------------------------------------------------
 # 4. Resolve Remote User, Directory, & Verify SSH
 # ------------------------------------------------------------------------------
-echo "[*] Checking SSH connectivity to $TARGET_HOST..."
-if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$TARGET_HOST" "true" 2>/dev/null; then
-    echo "[-] Error: Cannot connect to $TARGET_HOST via SSH." >&2
-    echo "    Verify host is reachable and your SSH key is authorized." >&2
+echo "[*] Checking SSH connectivity to $SSH_TARGET..."
+if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$SSH_TARGET" "true" 2>/dev/null; then
+    echo "[-] Error: Cannot connect to $SSH_TARGET via SSH." >&2
+    echo "    Verify host is reachable and your SSH key is authorized for user '$TARGET_USER'." >&2
     exit 1
 fi
-
-REMOTE_USER=$(ssh -G "$TARGET_HOST" 2>/dev/null | awk '/^user / {print $2}' || true)
-REMOTE_USER="${REMOTE_USER:-$USER}"
 
 if [[ -n "$CUSTOM_REMOTE_DIR" ]]; then
     REMOTE_PATH="$CUSTOM_REMOTE_DIR"
 else
-    REMOTE_PATH="/home/${REMOTE_USER}/Projects/${PROJECT_NAME}"
+    REMOTE_PATH="/home/${TARGET_USER}/Projects/${PROJECT_NAME}"
 fi
 
 # ------------------------------------------------------------------------------
 # 5. Verify & Bootstrap Jujutsu on Remote Target
 # ------------------------------------------------------------------------------
-echo "[*] Verifying Jujutsu (jj) installation on $TARGET_HOST..."
-if ! ssh "$TARGET_HOST" "command -v jj >/dev/null 2>&1"; then
-    echo "[!] Jujutsu is missing on $TARGET_HOST."
-    echo "    Streaming $REPO_ROOT/admin/jj-install.sh to $TARGET_HOST..."
-    cat "$REPO_ROOT/admin/jj-install.sh" | ssh "$TARGET_HOST" "bash -s -- --user"
+echo "[*] Verifying Jujutsu (jj) installation on $SSH_TARGET..."
+if ! ssh "$SSH_TARGET" "command -v jj >/dev/null 2>&1"; then
+    echo "[!] Jujutsu is missing on $SSH_TARGET."
+    echo "    Streaming $REPO_ROOT/admin/jj-install.sh to $SSH_TARGET..."
+    cat "$REPO_ROOT/admin/jj-install.sh" | ssh "$SSH_TARGET" "bash -s -- --user"
 else
-    REMOTE_JJ_VER=$(ssh "$TARGET_HOST" "jj --version 2>/dev/null" || true)
+    REMOTE_JJ_VER=$(ssh "$SSH_TARGET" "jj --version 2>/dev/null" || true)
     echo "    [+] Detected on target: $REMOTE_JJ_VER"
 fi
 
 # ------------------------------------------------------------------------------
 # 6. Branch: Cold Path (First Time) vs. Warm Path (Normal Switch)
 # ------------------------------------------------------------------------------
-REMOTE_EXISTS=$(ssh "$TARGET_HOST" "[ -d '$REMOTE_PATH' ] && echo 'yes' || echo 'no'")
+REMOTE_EXISTS=$(ssh "$SSH_TARGET" "[ -d '$REMOTE_PATH' ] && echo 'yes' || echo 'no'")
 
 if [[ "$REMOTE_EXISTS" == "no" ]]; then
     echo "--------------------------------------------------------------------"
-    echo "[*] Cold Setup: Initializing project on $TARGET_HOST..."
+    echo "[*] Cold Setup: Initializing project on $SSH_TARGET..."
     echo "    Target directory: $REMOTE_PATH"
-    ssh "$TARGET_HOST" "mkdir -p '$REMOTE_PATH'"
+    ssh "$SSH_TARGET" "mkdir -p '$REMOTE_PATH'"
 
     echo "    Seeding workspace files via rsync..."
-    rsync -avz --exclude='.git' --exclude='.jj' "$PROJECT_ROOT/" "${TARGET_HOST}:${REMOTE_PATH}/"
+    rsync -avz --exclude='.git' --exclude='.jj' "$PROJECT_ROOT/" "${SSH_TARGET}:${REMOTE_PATH}/"
 
     echo "    Initializing Jujutsu repository on target..."
-    ssh "$TARGET_HOST" "cd '$REMOTE_PATH' && jj git init"
+    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj git init"
 
     # Determine remote git store
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
-    if ssh "$TARGET_HOST" "[ -d '${REMOTE_PATH}/.git' ]"; then
+    if ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.git' ]"; then
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
-    REMOTE_GIT_URL="ssh://${TARGET_HOST}${REMOTE_GIT_PATH}"
+    REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
 
-    echo "[*] Registering 'target' remote in WSL..."
+    echo "[*] Registering 'target' remote in WSL ($REMOTE_GIT_URL)..."
     if jj git remote list 2>/dev/null | grep -q "^target "; then
         jj git remote remove target >/dev/null 2>&1 || true
     fi
@@ -276,21 +299,21 @@ else
     echo "--------------------------------------------------------------------"
     echo "[*] Warm Switch: Updating 'target' remote pointer in WSL..."
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
-    if ssh "$TARGET_HOST" "[ -d '${REMOTE_PATH}/.git' ]"; then
+    if ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.git' ]"; then
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
-    REMOTE_GIT_URL="ssh://${TARGET_HOST}${REMOTE_GIT_PATH}"
+    REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
 
     if jj git remote list 2>/dev/null | grep -q "^target "; then
         jj git remote remove target >/dev/null 2>&1 || true
     fi
     jj git remote add target "$REMOTE_GIT_URL"
 
-    echo "[*] Pushing bookmark '$BOOKMARK' to $TARGET_HOST..."
+    echo "[*] Pushing bookmark '$BOOKMARK' to $SSH_TARGET..."
     jj git push --remote target --bookmark "$BOOKMARK"
 
     echo "[*] Advancing remote working copy revision on target..."
-    ssh "$TARGET_HOST" "cd '$REMOTE_PATH' && jj --no-pager new '$BOOKMARK' >/dev/null 2>&1"
+    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj --no-pager new '$BOOKMARK' >/dev/null 2>&1"
 fi
 
 # ------------------------------------------------------------------------------
@@ -300,7 +323,7 @@ echo "--------------------------------------------------------------------"
 echo "[*] Verifying repository sanity and tree alignment..."
 
 LOCAL_COMMIT=$(jj --no-pager log -r "$BOOKMARK" -T commit_id 2>/dev/null || true)
-REMOTE_COMMIT=$(ssh "$TARGET_HOST" "cd '$REMOTE_PATH' && jj --no-pager log -r '$BOOKMARK' -T commit_id 2>/dev/null" || true)
+REMOTE_COMMIT=$(ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj --no-pager log -r '$BOOKMARK' -T commit_id 2>/dev/null" || true)
 
 if [[ -n "$LOCAL_COMMIT" && -n "$REMOTE_COMMIT" && "$LOCAL_COMMIT" == "$REMOTE_COMMIT" ]]; then
     echo "[✓] Sanity check PASSED."
@@ -308,15 +331,15 @@ if [[ -n "$LOCAL_COMMIT" && -n "$REMOTE_COMMIT" && "$LOCAL_COMMIT" == "$REMOTE_C
     echo "    Bookmark:      $BOOKMARK"
     echo "    Target State:  Synchronized bit-for-bit with WSL"
 else
-    echo "[!] WARNING: Commit mismatch detected between WSL and $TARGET_HOST!"
+    echo "[!] WARNING: Commit mismatch detected between WSL and $SSH_TARGET!"
     echo "    WSL Commit:    ${LOCAL_COMMIT:0:12:-none}"
     echo "    Target Commit: ${REMOTE_COMMIT:0:12:-none}"
-    echo "    Check remote status: ssh $TARGET_HOST \"cd '$REMOTE_PATH' && jj status\""
+    echo "    Check remote status: ssh $SSH_TARGET \"cd '$REMOTE_PATH' && jj status\""
     exit 1
 fi
 
 echo "===================================================================="
-echo "[+] Active target switched to: $TARGET_HOST"
+echo "[+] Active target switched to: $SSH_TARGET"
 echo "    Push updates anytime via:  jj git push --remote target --bookmark $BOOKMARK"
-echo "    Advance remote copy via:   ssh $TARGET_HOST \"cd '$REMOTE_PATH' && jj new $BOOKMARK\""
+echo "    Advance remote copy via:   ssh $SSH_TARGET \"cd '$REMOTE_PATH' && jj new $BOOKMARK\""
 echo "===================================================================="
