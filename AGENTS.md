@@ -12,14 +12,27 @@
   - Python packages, module files, and test files (`__init__.py`, `site_profile.py`, `test_security.py`) where Python's `import` statement or `unittest` module loader requires valid Python identifier syntax.
   - All other assets, configuration templates, shell scripts, and documentation MUST strictly use hyphens.
 
+## Development Topology & Remote Host Execution
+- **Architecture Tiers**:
+  - **Client**: Windows workstation running the Zed editor interface.
+  - **Development Host (Canonical)**: WSL environment where the repository resides, the agent runs, files are edited, and version control (`jj`) is executed.
+  - **Remote Test Environments**: Remote machines (such as `lake`, `pond`, `monk8`, etc.) used for deployment validation and test execution.
+- **Remote Testing via SSH**:
+  - Run tests, deployments, and verification checks on remote test environments from WSL via SSH:
+    ```bash
+    ssh <host> "<command>"
+    # Examples:
+    ssh lake "systemctl status <service>"
+    ssh monk8 "/opt/<project>/bin/<cmd> --test"
+    ```
+- **Changes Done in WSL**:
+  - Any code, script, or configuration changes resulting from testing on a remote test environment must be made within WSL. Never edit files, patch code, or maintain working copies directly on remote test hosts.
+- **Local Version Control**:
+  - Always run Jujutsu (`jj`) locally within WSL on the canonical repository. Never execute `jj` operations across SSH on remote test environments.
 ## Version Control (Jujutsu)
 - Use Jujutsu (`jj`) as the default VCS tool rather than raw `git`.
 - Always pass `--no-pager` (or set `PAGER=cat`) for read-only Jujutsu commands (e.g. `jj --no-pager status`, `jj --no-pager log`, `jj --no-pager diff`) so interactive pagers do not hang.
 - Use `jj --no-pager status`, `jj --no-pager diff`, and `jj --no-pager log` for inspection.
-- **Remote Host Execution**: When running on execution/test hosts (such as `monk8`), execute all `jj` operations remotely on `lake` via SSH:
-  ```bash
-  ssh lake "cd /home/eric/Projects/systemd-lic-server && jj <command>"
-  ```
 - Describe working copy revisions with clear, concise messages in the imperative mood.
 
 - **Workflow Shorthand**:

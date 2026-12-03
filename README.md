@@ -88,48 +88,71 @@ Because the Windows Zed client does not read global paths on the remote Linux ho
 ---
 
 ### Topology 3: Three-Tier Hybrid Target Echo (Windows Client → Dev Host → Target Node)
-*Dev on Ubuntu/WSL (Window 1), Test & Debug on Red Hat with SELinux (Window 2).*
+*Dev on Dev Host, e.g. Ubuntu/WSL (Window 1), Test & Debug on Target Node, e.g. RHEL with SELinux (Window 2).*
 
-When developing on a Debian/Ubuntu dev host (Tier 2) but targeting deployment and debugging on a Red Hat/Rocky/CentOS host (Tier 3) with SELinux enforcement:
+When developing on a Dev Host, e.g. Debian/Ubuntu or WSL (Tier 2), but targeting deployment and debugging on a Target Node, e.g. Red Hat/Rocky/CentOS (Tier 3), with SELinux enforcement:
 
 ```text
 [ Windows Client (Desktop GUI) ]
-       ├── Window 1 (SSH / WSL to Dev Host: Ubuntu)  -> Code authoring & jj VCS
-       └── Window 2 (SSH to Target Node: Red Hat)     -> Native SELinux & daemon debugging
+       ├── Window 1 (SSH / WSL to Dev Host, e.g. Ubuntu)  -> Code authoring & jj VCS
+       └── Window 2 (SSH to Target Node, e.g. RHEL)        -> Service inspection & daemon debugging
                     │
-   Bidirectional Peer Sync via Jujutsu (sub-second over LAN/SSH, ZERO GitHub round-tripping)
+   Sync from Dev Host to Target Node (sub-second over LAN/SSH, ZERO GitHub round-tripping)
                     ▼
-[ Target Node (Red Hat / Appliance) ]
-   • Provisioned via: bash ~/Projects/zed-standards/admin/host-bootstrap.sh --lib-only
-   • Linked via:      ~/Projects/zed-standards/install.sh --project .
+[ Target Node (e.g. RHEL / Appliance) ]
+   • Platform Library: Provisioned via rsync + headless bootstrap (or release tarball)
+   • Target Workspace: Synchronized from Dev Host via rsync (or jj peer remote)
 ```
 
-1. **Provision the Target Node**:
-   Run the headless bootstrap on the Red Hat machine to install `jj` and `~/.local/lib/dev-bootstrap`:
-   ```bash
-   bash ~/Projects/zed-standards/admin/host-bootstrap.sh --lib-only
-   ```
-   *(See [`admin/host-bootstrap.sh` Reference](#adminhost-bootstrapsh))*
+1. **Initialize the Target Node (Platform Library Setup)**:
+   A fresh target node needs the shared runtime library (`dev-bootstrap`). This can be provisioned in one of two ways:
 
-2. **Bidirectional Peer Sync via Jujutsu (Dominant Method - Zero GitHub Round-Trips)**:
-   Add the Target Node as an SSH remote on your Dev Host to synchronize working revisions in milliseconds without polluting GitHub with experimental commits:
-   ```bash
-   # On Dev Host: register the Target Node as an SSH peer remote
-   jj git remote add rhel-target ssh://rhel-target/home/user/Projects/my-app
+   - **Path A: Direct Push from Dev Host via `rsync` (Primary / LAN / Air-Gapped)**:
+     From your Dev Host (WSL), push `zed-standards` and run the headless bootstrap remotely:
+     ```bash
+     # 1. Sync zed-standards to the target node
+     rsync -avz --exclude='.git' --exclude='.jj' ~/Projects/zed-standards/ target-node:~/Projects/zed-standards/
 
-   # Push working copy revisions directly to Red Hat:
-   jj git push --remote rhel-target
-   ```
-   **Bidirectional Sync**: If you or the agent in Window 2 make fixes, adjust configuration files, or compile SELinux policies directly on the Red Hat node, pull them straight back into your Dev Host:
-   ```bash
-   # On Dev Host: synchronize changes made on Red Hat back into your working copy
-   jj git fetch --remote rhel-target
-   ```
-   *(Fallback for uninitialized targets without git/jj: `rsync -avz --exclude='.git' --exclude='.jj' ~/Projects/my-app/ rhel-target:~/Projects/my-app/`)*
+     # 2. Wire ~/.local/lib/dev-bootstrap on the target node
+     ssh target-node "bash ~/Projects/zed-standards/admin/host-bootstrap.sh --lib-only"
+     ```
 
-3. **Dual-Window Debugging**:
-   - **Window 1 (Dev Host)**: The Zed agent authors features, updates configuration templates, and tracks changes in `jj`.
-   - **Window 2 (Target Node)**: A second Zed window connects directly to the Red Hat node. The agent operates *natively* on Red Hat with direct access to inspect SELinux denials (`ausearch -m avc -ts recent`), compile policy packages (`audit2allow`), and debug systemd daemons (`journalctl -u my-daemon -f`).
+   - **Path B: Release Tarball via `curl` (Standalone / Automated CI)**:
+     If bootstrapping an independent or cloud target directly without pushing from a Dev Host:
+     ```bash
+     curl -fsSL https://github.com/<org>/zed-standards/releases/latest/download/dev-bootstrap.tar.gz | tar -xz -C /tmp
+     sudo bash /tmp/dev-bootstrap/install.sh --lib-only
+     ```
+
+2. **Sync Project Code to the Target Node**:
+   Choose the sync method suited to your task:
+
+   - **Rapid Testing & Iteration (`rsync` - Recommended)**:
+     Directly sync your active working tree from the Dev Host to the target node without needing `jj` installed on the target:
+     ```bash
+     rsync -avz --delete \
+         --exclude='.git' \
+         --exclude='.jj' \
+         ~/Projects/my-app/ target-node:~/Projects/my-app/
+     ```
+
+   - **Peer Jujutsu Remote (For VCS Revision Tracking)**:
+     If the target node has `jj` installed, link it as a direct SSH peer remote:
+     ```bash
+     # On Dev Host: register the Target Node as an SSH peer remote
+     jj git remote add target-node ssh://target-node/home/user/Projects/my-app
+
+     # Push working copy revisions directly:
+     jj git push --remote target-node --bookmark main
+
+     # On Target Node: checkout the updated revision
+     ssh target-node "cd ~/Projects/my-app && jj --no-pager new main"
+     ```
+
+3. **Execution & The "Changes in WSL" Rule**:
+   - **Window 1 (Dev Host, e.g. Ubuntu/WSL)**: The single source of truth. All code authoring, configuration adjustments, and version control (`jj`) happen exclusively here.
+   - **Window 2 (Target Node, e.g. RHEL)**: Used strictly for runtime validation: running deployment scripts (`sudo ./admin/<pkg>-deploy.sh`), monitoring logs (`journalctl -u my-daemon -f`), and inspecting SELinux denials (`ausearch -m avc -ts recent`).
+   - **Feedback Loop**: When a test fails or an SELinux policy needs adjusting on the target node, make all edits on the Dev Host (WSL), re-sync to the target node, and re-test. Never leave ad-hoc, untracked changes on the target node.
 
 ---
 
@@ -143,6 +166,31 @@ On production servers, test benches, or CI/CD runners where AI editor skills are
 # Or provision the whole host in headless mode:
 bash ./admin/host-bootstrap.sh --lib-only
 ```
+
+---
+
+## Apologies to Future Users: The Distribution Schema
+
+*(Or: "Why isn't this packaged as a `.deb` or `.rpm`?")*
+
+If you are inspecting how the headless platform library (`lib/` $\rightarrow$ `dev-bootstrap`) is distributed and wondering why we didn't just build native `.deb` or `.rpm` packages with proper repository metadata: **we hear you, and we apologize.**
+
+Here is the deliberate engineering rationale (and pragmatic deferral) behind this schema:
+
+1. **The PGP & Repository Hosting Tax**:
+   Maintaining dual packaging pipelines for Debian/Ubuntu (`apt`, `.deb`, GPG keyrings) and RHEL/Rocky/CentOS (`dnf`, `.rpm`, `createrepo`, RPM signing) for a lightweight set of POSIX/Bash libraries creates massive operational friction. Dealing with expired signing keys, distro repository hosting, and custom `/etc/apt/sources.list.d/` or `/etc/yum.repos.d/` drops was consciously deferred as *"a problem for future me."*
+
+2. **Heterogeneous & Air-Gapped Target Fleets**:
+   Our operational targets span Ubuntu development seats, Debian appliances, RHEL/Rocky servers with active SELinux, and isolated lab nodes without direct outbound internet access. A self-extracting tarball bundle (`dev-bootstrap.tar.gz`) combined with standard `curl` and `tar` operates reliably across all distros without package manager locks or internet repository dependencies.
+
+3. **Two-Stage Workflow: Testing vs. Production**:
+   - **Rapid Testing & Debugging**: During active development, code is synchronized directly from WSL to target hosts (`lake`, `pond`, `monk8`) using `rsync` for sub-second, zero-commit iteration.
+   - **Cold Standalone Deployment**: When a project's standalone deployment script (e.g. `cadence-deploy.sh`) runs on an unprovisioned or out-of-date target, it detects the missing or outdated library, notifies the operator with full transparency, and offers to download and extract the verified headless release kit to `/usr/local/lib/dev-bootstrap` (system mode) or `~/.local/lib/dev-bootstrap` (user mode).
+
+4. **Semantic In-Place Upgrades Without Dependency Rot**:
+   Instead of attempting complex multi-version garbage collection without a package database:
+   - **Minor/Patch updates** (`1.1.0` $\rightarrow$ `1.2.0`) are strictly backward-compatible and upgrade in-place, preserving a single `.bak` directory for instant rollback.
+   - **Major versions** (`v1/`, `v2/`) live in side-by-side directories only if breaking API shifts ever occur, ensuring older projects remain undisturbed without leaving orphaned patch directories behind.
 
 ---
 
