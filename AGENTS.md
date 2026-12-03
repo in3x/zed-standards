@@ -16,7 +16,12 @@
 - Use Jujutsu (`jj`) as the default VCS tool rather than raw `git`.
 - Always pass `--no-pager` (or set `PAGER=cat`) for read-only Jujutsu commands (e.g. `jj --no-pager status`, `jj --no-pager log`, `jj --no-pager diff`) so interactive pagers do not hang.
 - Use `jj --no-pager status`, `jj --no-pager diff`, and `jj --no-pager log` for inspection.
+- **Remote Host Execution**: When running on execution/test hosts (such as `monk8`), execute all `jj` operations remotely on `lake` via SSH:
+  ```bash
+  ssh lake "cd /home/eric/Projects/systemd-lic-server && jj <command>"
+  ```
 - Describe working copy revisions with clear, concise messages in the imperative mood.
+
 - **Workflow Shorthand**:
 
   - When instructed to **`"mark it"`** or **`"record it"`**:
