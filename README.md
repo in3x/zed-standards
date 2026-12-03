@@ -13,7 +13,8 @@ zed-standards/
 ├── install.py                 # Linker script (Strongly-typed Python implementation)
 ├── admin/
 │   ├── jj-install.sh          # Jujutsu (jj) installer & auto-upgrader
-│   └── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
+│   ├── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
+│   └── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
 ├── lib/                       # Shared platform library (symlinked to ~/.local/lib/dev-bootstrap)
 │   ├── lib-common.sh          # Loader for all platform primitives
 │   ├── lib-platform.sh        # OS & CPU architecture detection (amd64, arm64, musl targets)
@@ -154,6 +155,49 @@ When developing on a Dev Host, e.g. Debian/Ubuntu or WSL (Tier 2), but targeting
    - **Window 2 (Target Node, e.g. RHEL)**: Used strictly for runtime validation: running deployment scripts (`sudo ./admin/<pkg>-deploy.sh`), monitoring logs (`journalctl -u my-daemon -f`), and inspecting SELinux denials (`ausearch -m avc -ts recent`).
    - **Feedback Loop**: When a test fails or an SELinux policy needs adjusting on the target node, make all edits on the Dev Host (WSL), re-sync to the target node, and re-test. Never leave ad-hoc, untracked changes on the target node.
 
+4. **Switching Between Multiple Test Target Hosts (`admin/target-switch.sh`)**:
+   When testing across multiple remote nodes (e.g. `lake`, `pond`, `monk8`), managing separate JJ remotes creates friction and configuration clutter. The [`admin/target-switch.sh`](#admintarget-switchsh) tool manages a single, floating **`target`** remote in Jujutsu, automates host bootstrap, and cryptographically verifies the remote tree.
+
+   ```mermaid
+   flowchart TD
+       A[Run target-switch host] --> B[Check WSL JJ Version & Cache Reminder]
+       B --> C[Resolve Remote SSH User & Host]
+       C --> D{JJ on Remote Target?}
+       
+       D -- Missing / Stale --> E[Stream admin/jj-install.sh via SSH]
+       D -- Up to Date --> F{Project Exists on Target?}
+       E --> F
+
+       %% COLD SETUP
+       F -- No --> G[Seed Project to Target via rsync]
+       G --> H[Initialize JJ on Target: jj git init]
+       H --> I[Register target Remote in WSL]
+       I --> M[Post-Push Sanity & Drift Check]
+
+       %% WARM SWITCH
+       F -- Yes --> J[Update target Remote URL in WSL]
+       J --> K[jj git push --remote target --bookmark main]
+       K --> L[Advance Remote Copy: ssh host jj new main]
+       L --> M
+
+       %% VERIFICATION
+       M --> N{Commit IDs Match & Tree Clean?}
+       N -- Yes --> O[Display Verification Summary: Ready]
+       N -- No --> P[Display Divergence Warning & Diff]
+   ```
+
+   **Quick Usage:**
+   ```bash
+   # Switch active target to monk8 and sync main bookmark
+   ~/Projects/zed-standards/admin/target-switch.sh monk8
+
+   # Switch to lake and sync a specific feature bookmark
+   ~/Projects/zed-standards/admin/target-switch.sh lake -b feature-auth
+
+   # Interactive menu fallback (selects from ~/.ssh/config)
+   ~/Projects/zed-standards/admin/target-switch.sh
+   ```
+
 ---
 
 ### Headless Server & CI/CD Pipelines (Audience B)
@@ -289,6 +333,42 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
 
 **Auto-Upgrade Behavior:**
 If `jj` is already present, `jj-install.sh` extracts the current version (e.g. `0.46.0`), compares it against the latest release tag (e.g. `0.47.1`), and only downloads if an upgrade is available.
+
+---
+
+### `admin/target-switch.sh`
+Manages the floating `target` remote in Jujutsu, handles switching between test environments (`lake`, `pond`, `monk8`), verifies remote `jj` installation, and cryptographically checks that the target commit tree matches WSL bit-for-bit.
+
+**Usage:**
+```bash
+./admin/target-switch.sh [OPTIONS] [TARGET_HOST]
+```
+
+**Options & Flags:**
+| Option | Description |
+| :--- | :--- |
+| `TARGET_HOST` | Hostname or SSH alias (e.g., `lake`, `monk8`). If omitted, presents an interactive menu from `~/.ssh/config`. |
+| `-c, --current, --show` | Displays the currently active target host and exits. |
+| `-p, --project <PATH>` | Local project repository path (defaults to current working directory). |
+| `-b, --bookmark <NAME>` | Tracking bookmark to push/sync (default: `main`). |
+| `-r, --remote-dir <DIR>` | Custom remote directory path (default: `/home/<user>/Projects/<project>`). |
+| `--no-nag` | Suppresses the non-blocking check for Jujutsu updates on WSL. |
+| `-h, --help` | Displays usage summary. |
+
+**Examples:**
+```bash
+# Query active target host
+./admin/target-switch.sh --current
+
+# Switch active target to monk8 and sync main bookmark
+./admin/target-switch.sh monk8
+
+# Switch to lake and sync a specific feature bookmark
+./admin/target-switch.sh lake -b feature-auth
+
+# Interactive host selection menu
+./admin/target-switch.sh
+```
 
 ---
 

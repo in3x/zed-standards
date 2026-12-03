@@ -18,12 +18,18 @@
   - **Development Host (Canonical)**: WSL environment where the repository resides, the agent runs, files are edited, and version control (`jj`) is executed.
   - **Remote Test Environments**: Remote machines (such as `lake`, `pond`, `monk8`, etc.) used for deployment validation and test execution.
 - **Remote Testing via SSH**:
-  - Run tests, deployments, and verification checks on remote test environments from WSL via SSH:
+  - Discover the active target host via the floating `target` remote in Jujutsu:
     ```bash
-    ssh <host> "<command>"
+    TARGET_HOST=$(~/Projects/zed-standards/admin/target-switch.sh --current)
+    ```
+    *(or parse `jj git remote list | awk '/^target / {print $2}'`)*
+  - If no `target` remote is configured, ask the operator which test host to use or run `admin/target-switch.sh <host>`.
+  - Run tests, deployments, and verification checks on the resolved target host from WSL via SSH:
+    ```bash
+    ssh "$TARGET_HOST" "<command>"
     # Examples:
-    ssh lake "systemctl status <service>"
-    ssh monk8 "/opt/<project>/bin/<cmd> --test"
+    ssh "$TARGET_HOST" "systemctl status <service>"
+    ssh "$TARGET_HOST" "sudo /opt/<project>/bin/<cmd> --test"
     ```
 - **Changes Done in WSL**:
   - Any code, script, or configuration changes resulting from testing on a remote test environment must be made within WSL. Never edit files, patch code, or maintain working copies directly on remote test hosts.
