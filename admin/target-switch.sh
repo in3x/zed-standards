@@ -109,7 +109,7 @@ if ! command -v jj >/dev/null 2>&1; then
     exit 1
 fi
 
-if ! jj root >/dev/null 2>&1; then
+if ! jj --no-pager root >/dev/null 2>&1; then
     echo "[-] Error: '$PROJECT_ROOT' is not a Jujutsu repository." >&2
     exit 1
 fi
@@ -120,7 +120,7 @@ PROJECT_NAME="$(basename "$PROJECT_ROOT")"
 # 2. Early Exit: Query Active Target Host (--current / --show)
 # ------------------------------------------------------------------------------
 if [[ "$SHOW_CURRENT" == true ]]; then
-    target_line=$(jj git remote list 2>/dev/null | grep "^target " || true)
+    target_line=$(jj --no-pager git remote list 2>/dev/null | grep "^target " || true)
     if [[ -z "$target_line" ]]; then
         echo "[-] Error: No 'target' remote configured in '$PROJECT_NAME'." >&2
         echo "    Run: $(basename "$0") <host> to configure an active target." >&2
@@ -255,22 +255,43 @@ fi
 # ------------------------------------------------------------------------------
 # 5. Verify & Bootstrap Jujutsu on Remote Target
 # ------------------------------------------------------------------------------
+resolve_remote_jj() {
+    ssh "$SSH_TARGET" '
+        if [ -x ~/.local/bin/jj ]; then
+            echo ~/.local/bin/jj
+        elif [ -x /usr/local/bin/jj ]; then
+            echo /usr/local/bin/jj
+        elif [ -x /usr/bin/jj ]; then
+            echo /usr/bin/jj
+        elif command -v jj >/dev/null 2>&1; then
+            command -v jj
+        fi
+    ' 2>/dev/null || true
+}
+
 echo "[*] Verifying Jujutsu (jj) installation on $SSH_TARGET..."
-if ! ssh "$SSH_TARGET" "command -v jj >/dev/null 2>&1"; then
+REMOTE_JJ="$(resolve_remote_jj)"
+
+if [[ -z "$REMOTE_JJ" ]]; then
     echo "[!] Jujutsu is missing on $SSH_TARGET."
     echo "    Streaming $REPO_ROOT/admin/jj-install.sh to $SSH_TARGET..."
     cat "$REPO_ROOT/admin/jj-install.sh" | ssh "$SSH_TARGET" "bash -s -- --user"
-else
-    REMOTE_JJ_VER=$(ssh "$SSH_TARGET" "jj --version 2>/dev/null" || true)
-    echo "    [+] Detected on target: $REMOTE_JJ_VER"
+    REMOTE_JJ="$(resolve_remote_jj)"
+    if [[ -z "$REMOTE_JJ" ]]; then
+        echo "[-] Error: Failed to locate Jujutsu binary on $SSH_TARGET after installation." >&2
+        exit 1
+    fi
 fi
+
+REMOTE_JJ_VER=$(ssh "$SSH_TARGET" "$REMOTE_JJ --version 2>/dev/null" || true)
+echo "    [+] Detected on target: $REMOTE_JJ_VER ($REMOTE_JJ)"
 
 # ------------------------------------------------------------------------------
 # 6. Branch: Cold Path (First Time) vs. Warm Path (Normal Switch)
 # ------------------------------------------------------------------------------
-REMOTE_EXISTS=$(ssh "$SSH_TARGET" "[ -d '$REMOTE_PATH' ] && echo 'yes' || echo 'no'")
+REMOTE_REPO_READY=$(ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.jj' ] || [ -d '${REMOTE_PATH}/.git' ] && echo 'yes' || echo 'no'")
 
-if [[ "$REMOTE_EXISTS" == "no" ]]; then
+if [[ "$REMOTE_REPO_READY" == "no" ]]; then
     echo "--------------------------------------------------------------------"
     echo "[*] Cold Setup: Initializing project on $SSH_TARGET..."
     echo "    Target directory: $REMOTE_PATH"
@@ -280,7 +301,7 @@ if [[ "$REMOTE_EXISTS" == "no" ]]; then
     rsync -avz --exclude='.git' --exclude='.jj' "$PROJECT_ROOT/" "${SSH_TARGET}:${REMOTE_PATH}/"
 
     echo "    Initializing Jujutsu repository on target..."
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj git init"
+    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager git init --colocate"
 
     # Determine remote git store
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
@@ -290,10 +311,19 @@ if [[ "$REMOTE_EXISTS" == "no" ]]; then
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
 
     echo "[*] Registering 'target' remote in WSL ($REMOTE_GIT_URL)..."
-    if jj git remote list 2>/dev/null | grep -q "^target "; then
-        jj git remote remove target >/dev/null 2>&1 || true
+    if jj --no-pager git remote list 2>/dev/null | grep -q "^target "; then
+        jj --no-pager git remote remove target >/dev/null 2>&1 || true
     fi
-    jj git remote add target "$REMOTE_GIT_URL"
+    jj --no-pager git remote add target "$REMOTE_GIT_URL"
+
+    # Track remote bookmark so jj allows pushing to target
+    jj --no-pager bookmark track "${BOOKMARK}@target" 2>/dev/null || true
+
+    echo "[*] Pushing bookmark '$BOOKMARK' to $SSH_TARGET..."
+    jj --no-pager git push --remote target --bookmark "$BOOKMARK"
+
+    echo "[*] Advancing remote working copy revision on target..."
+    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager new '$BOOKMARK' >/dev/null 2>&1"
 
 else
     echo "--------------------------------------------------------------------"
@@ -304,16 +334,19 @@ else
     fi
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
 
-    if jj git remote list 2>/dev/null | grep -q "^target "; then
-        jj git remote remove target >/dev/null 2>&1 || true
+    if jj --no-pager git remote list 2>/dev/null | grep -q "^target "; then
+        jj --no-pager git remote remove target >/dev/null 2>&1 || true
     fi
-    jj git remote add target "$REMOTE_GIT_URL"
+    jj --no-pager git remote add target "$REMOTE_GIT_URL"
+
+    # Track remote bookmark so jj allows pushing to target
+    jj --no-pager bookmark track "${BOOKMARK}@target" 2>/dev/null || true
 
     echo "[*] Pushing bookmark '$BOOKMARK' to $SSH_TARGET..."
-    jj git push --remote target --bookmark "$BOOKMARK"
+    jj --no-pager git push --remote target --bookmark "$BOOKMARK"
 
     echo "[*] Advancing remote working copy revision on target..."
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj --no-pager new '$BOOKMARK' >/dev/null 2>&1"
+    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager new '$BOOKMARK' >/dev/null 2>&1"
 fi
 
 # ------------------------------------------------------------------------------
@@ -322,8 +355,11 @@ fi
 echo "--------------------------------------------------------------------"
 echo "[*] Verifying repository sanity and tree alignment..."
 
-LOCAL_COMMIT=$(jj --no-pager log -r "$BOOKMARK" -T commit_id 2>/dev/null || true)
-REMOTE_COMMIT=$(ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && jj --no-pager log -r '$BOOKMARK' -T commit_id 2>/dev/null" || true)
+LOCAL_COMMIT=$(jj --no-pager log --no-graph -r "$BOOKMARK" -T commit_id 2>/dev/null || true)
+REMOTE_COMMIT=$(ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager log --no-graph -r '$BOOKMARK' -T commit_id 2>/dev/null" || true)
+
+LOCAL_COMMIT="$(echo "$LOCAL_COMMIT" | tr -d '[:space:]')"
+REMOTE_COMMIT="$(echo "$REMOTE_COMMIT" | tr -d '[:space:]')"
 
 if [[ -n "$LOCAL_COMMIT" && -n "$REMOTE_COMMIT" && "$LOCAL_COMMIT" == "$REMOTE_COMMIT" ]]; then
     echo "[✓] Sanity check PASSED."
@@ -331,15 +367,17 @@ if [[ -n "$LOCAL_COMMIT" && -n "$REMOTE_COMMIT" && "$LOCAL_COMMIT" == "$REMOTE_C
     echo "    Bookmark:      $BOOKMARK"
     echo "    Target State:  Synchronized bit-for-bit with WSL"
 else
+    local_short="${LOCAL_COMMIT:0:12}"
+    remote_short="${REMOTE_COMMIT:0:12}"
     echo "[!] WARNING: Commit mismatch detected between WSL and $SSH_TARGET!"
-    echo "    WSL Commit:    ${LOCAL_COMMIT:0:12:-none}"
-    echo "    Target Commit: ${REMOTE_COMMIT:0:12:-none}"
-    echo "    Check remote status: ssh $SSH_TARGET \"cd '$REMOTE_PATH' && jj status\""
+    echo "    WSL Commit:    ${local_short:-none}"
+    echo "    Target Commit: ${remote_short:-none}"
+    echo "    Check remote status: ssh $SSH_TARGET \"cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager status\""
     exit 1
 fi
 
 echo "===================================================================="
 echo "[+] Active target switched to: $SSH_TARGET"
 echo "    Push updates anytime via:  jj git push --remote target --bookmark $BOOKMARK"
-echo "    Advance remote copy via:   ssh $SSH_TARGET \"cd '$REMOTE_PATH' && jj new $BOOKMARK\""
+echo "    Advance remote copy via:   ssh $SSH_TARGET \"cd '$REMOTE_PATH' && $REMOTE_JJ new $BOOKMARK\""
 echo "===================================================================="
