@@ -329,7 +329,8 @@ if [[ "$REMOTE_REPO_READY" == "no" ]]; then
     fi
     jj --no-pager git remote add target "$REMOTE_GIT_URL"
 
-    # Track remote bookmark so jj allows pushing to target
+    # Sync remote tracking state and track bookmark
+    jj --no-pager git fetch --remote target >/dev/null 2>&1 || true
     jj --no-pager bookmark track "${BOOKMARK}@target" 2>/dev/null || true
 
     echo "[*] Pushing bookmark '$BOOKMARK' to $SSH_TARGET..."
@@ -352,7 +353,9 @@ else
     fi
     jj --no-pager git remote add target "$REMOTE_GIT_URL"
 
-    # Track remote bookmark so jj allows pushing to target
+    # Sync remote tracking state and track bookmark
+    echo "[*] Synchronizing remote tracking state from $SSH_TARGET..."
+    jj --no-pager git fetch --remote target >/dev/null 2>&1 || true
     jj --no-pager bookmark track "${BOOKMARK}@target" 2>/dev/null || true
 
     echo "[*] Pushing bookmark '$BOOKMARK' to $SSH_TARGET..."
