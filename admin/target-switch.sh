@@ -21,8 +21,8 @@ Arguments:
                         If omitted, presents an interactive menu from ~/.ssh/config.
 
 Options:
-  -u, --user <USER>     Remote SSH username (default: eric, or from ~/.ssh/config).
-  -c, --current, --show Display the currently active target (user@host) and exit.
+  -u, --user <USER>     Remote SSH username (optional; defaults to SSH config or active SSH user).
+  -c, --current, --show Display the currently active target and exit.
   -p, --project <PATH>  Path to the local project repository (default: current directory).
   -b, --bookmark <NAME> Tracking bookmark to push/sync (default: main).
   -r, --remote-dir <DIR> Custom remote base directory (default: ~/Projects/<pkg>).
@@ -30,8 +30,8 @@ Options:
   -h, --help            Show this help message.
 
 Examples:
-  $(basename "$0") --current               # Show currently active target (e.g. eric@monk8)
-  $(basename "$0") monk8                   # Switch active target to monk8 (user: eric)
+  $(basename "$0") --current               # Show currently active target
+  $(basename "$0") monk8                   # Switch active target to monk8
   $(basename "$0") eric@lake               # Switch to lake explicitly as user eric
   $(basename "$0") -u eric pond -b test    # Switch to pond as eric with test bookmark
   $(basename "$0")                        # Interactive host menu
@@ -215,24 +215,22 @@ if [[ "$TARGET_HOST" =~ ^([^@]+)@(.+)$ ]]; then
     TARGET_HOST="${BASH_REMATCH[2]}"
 fi
 
-# If TARGET_USER is still empty, query ~/.ssh/config for specified host
-if [[ -z "$TARGET_USER" ]]; then
-    cfg_user=$(ssh -G "$TARGET_HOST" 2>/dev/null | awk '/^user / {print $2}' || true)
-    if [[ -n "$cfg_user" && "$cfg_user" != "$USER" ]]; then
-        TARGET_USER="$cfg_user"
-    fi
+# Set SSH target destination (user@host if user provided, else host)
+if [[ -n "$TARGET_USER" ]]; then
+    SSH_TARGET="${TARGET_USER}@${TARGET_HOST}"
+else
+    SSH_TARGET="${TARGET_HOST}"
 fi
-
-# Fallback default: if user is still empty (or matched local WSL user 'ubuntu'), default to 'eric'
-TARGET_USER="${TARGET_USER:-eric}"
-SSH_TARGET="${TARGET_USER}@${TARGET_HOST}"
 
 echo "===================================================================="
 echo " Target Host Switcher"
 echo "===================================================================="
 echo " Project:     $PROJECT_NAME ($PROJECT_ROOT)"
 echo " Target Host: $TARGET_HOST"
-echo " Remote User: $TARGET_USER ($SSH_TARGET)"
+if [[ -n "$TARGET_USER" ]]; then
+    echo " Remote User: $TARGET_USER"
+fi
+echo " Destination: $SSH_TARGET"
 echo " Bookmark:    $BOOKMARK"
 echo "===================================================================="
 
@@ -241,15 +239,17 @@ echo "===================================================================="
 # ------------------------------------------------------------------------------
 echo "[*] Checking SSH connectivity to $SSH_TARGET..."
 if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$SSH_TARGET" "true" 2>/dev/null; then
-    echo "[-] Error: Cannot connect to $SSH_TARGET via SSH." >&2
-    echo "    Verify host is reachable and your SSH key is authorized for user '$TARGET_USER'." >&2
+    echo "[-] Error: SSH connection to '$SSH_TARGET' failed." >&2
+    echo "    Please resolve your SSH connectivity or authentication to '$SSH_TARGET' and try again." >&2
     exit 1
 fi
 
 if [[ -n "$CUSTOM_REMOTE_DIR" ]]; then
     REMOTE_PATH="$CUSTOM_REMOTE_DIR"
 else
-    REMOTE_PATH="/home/${TARGET_USER}/Projects/${PROJECT_NAME}"
+    REMOTE_HOME=$(ssh "$SSH_TARGET" 'echo "$HOME"' 2>/dev/null || true)
+    REMOTE_HOME="${REMOTE_HOME:-~}"
+    REMOTE_PATH="${REMOTE_HOME}/Projects/${PROJECT_NAME}"
 fi
 
 # ------------------------------------------------------------------------------
