@@ -123,7 +123,14 @@ if [[ -n "$SPECIFIED_VERSION" ]]; then
 else
     log "Checking GitHub for the latest stable Jujutsu release..."
     RELEASE_JSON=$(curl -sS "https://api.github.com/repos/${REPO}/releases/latest")
-    LATEST_TAG=$(echo "$RELEASE_JSON" | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n1)
+    if command -v jq >/dev/null 2>&1; then
+        LATEST_TAG=$(echo "$RELEASE_JSON" | jq -r '.tag_name // empty')
+    elif command -v python3 >/dev/null 2>&1; then
+        LATEST_TAG=$(echo "$RELEASE_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name",""))' 2>/dev/null || true)
+    else
+        # Last-resort regex fallback (less robust than real JSON parsing)
+        LATEST_TAG=$(echo "$RELEASE_JSON" | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n1)
+    fi
 
     if [[ -z "$LATEST_TAG" ]]; then
         error_exit "Could not retrieve latest release tag from GitHub API."

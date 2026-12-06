@@ -9,7 +9,7 @@
 ## File & Directory Naming Conventions
 - **Always use hyphens (`-`) for file and directory names**: e.g., `ssh-config.example`, `apply-all-updates.sh`, `conditional-reboot.service`.
 - **Never use underscores (`_`)** unless strictly mandated by language specification or runtime import requirements:
-  - Python packages, module files, and test files (`__init__.py`, `site_profile.py`, `test_security.py`) where Python's `import` statement or `unittest` module loader requires valid Python identifier syntax.
+  - Python packages, module files, and test files (`__init__.py`, `test_security.py`) where Python's `import` statement or `unittest` module loader requires valid Python identifier syntax.
   - All other assets, configuration templates, shell scripts, and documentation MUST strictly use hyphens.
 
 ## Development Topology & Remote Host Execution
@@ -35,6 +35,10 @@
   - Any code, script, or configuration changes resulting from testing on a remote test environment must be made within WSL. Never edit files, patch code, or maintain working copies directly on remote test hosts.
 - **Local Version Control**:
   - Always run Jujutsu (`jj`) locally within WSL on the canonical repository. Never execute `jj` operations across SSH on remote test environments.
+
+## Linting & Formatting
+- Always run Ruff using `/home/eric/.local/bin/ruff` (e.g., `/home/eric/.local/bin/ruff check --fix .` and `/home/eric/.local/bin/ruff format .`). Do not invoke bare `ruff`.
+
 ## Version Control (Jujutsu)
 - Use Jujutsu (`jj`) as the default VCS tool rather than raw `git`.
 - Always pass `--no-pager` (or set `PAGER=cat`) for read-only Jujutsu commands (e.g. `jj --no-pager status`, `jj --no-pager log`, `jj --no-pager diff`) so interactive pagers do not hang.

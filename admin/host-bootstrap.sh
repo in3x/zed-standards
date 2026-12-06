@@ -88,6 +88,19 @@ ensure_bashrc_d_loader() {
     local bashrc_d="${HOME}/.bashrc.d"
     mkdir -p "$bashrc_d"
 
+    # Headless / lib-only mode: never prompt interactively.
+    if [[ "${LIB_ONLY:-false}" == true ]]; then
+        return 0
+    fi
+
+    # Non-interactive stdin (CI, cron, piped input): do not block or abort
+    # under `set -e`; leave ~/.bashrc untouched and say so.
+    if [[ ! -t 0 ]]; then
+        echo "[!] Non-interactive shell detected; skipping ~/.bashrc prompt."
+        echo "    To enable ~/.bashrc.d drop-ins later, add the loader block to ~/.bashrc manually."
+        return 0
+    fi
+
     if [[ -f "${HOME}/.bashrc" ]] && ! grep -q '\.bashrc\.d' "${HOME}/.bashrc"; then
         echo ""
         echo "===================================================================="
@@ -108,7 +121,7 @@ ensure_bashrc_d_loader() {
         echo "       unset rc"
         echo "   fi"
         echo "===================================================================="
-        read -rp "Append this loader block to ~/.bashrc now? [y/N]: " confirm_bashrc
+        read -rp "Append this loader block to ~/.bashrc now? [y/N]: " confirm_bashrc || confirm_bashrc=""
         if [[ "$confirm_bashrc" =~ ^[Yy]$ ]]; then
             cat <<'EOF' >> "${HOME}/.bashrc"
 

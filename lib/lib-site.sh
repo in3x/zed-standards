@@ -22,6 +22,9 @@ resolve_site() {
 
     if [[ ! -d "$site_conf_dir" ]]; then
         echo "[-] Error: site-conf directory not found at $site_conf_dir" >&2
+        if [[ -z "${REPO_ROOT:-}" && -z "${2:-}" ]]; then
+            echo "    (REPO_ROOT is unset and no explicit site-conf path was passed; looked in './site-conf' relative to CWD.)" >&2
+        fi
         return 1
     fi
 
@@ -53,11 +56,23 @@ resolve_or_create_site() {
             echo "[-] Error: Invalid site ID '$target_site'. Use alphanumeric, hyphen, or underscore." >&2
             return 1
         fi
+        if [[ ! -d "$site_conf_dir" && -z "${REPO_ROOT:-}" ]]; then
+            echo "[-] Error: site-conf directory not found at $site_conf_dir (REPO_ROOT unset; refusing to create it in the current directory)." >&2
+            return 1
+        fi
+        # Site need not exist yet: it is created on first use below.
         echo "$target_site"
         return 0
     fi
 
-    mkdir -p "$site_conf_dir"
+    if [[ ! -d "$site_conf_dir" ]]; then
+        if [[ -n "${REPO_ROOT:-}" ]]; then
+            mkdir -p "$site_conf_dir"
+        else
+            echo "[-] Error: site-conf directory not found at $site_conf_dir (REPO_ROOT unset)." >&2
+            return 1
+        fi
+    fi
     local -a sites=()
     mapfile -t sites < <(find "$site_conf_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort)
 

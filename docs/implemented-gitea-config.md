@@ -27,7 +27,7 @@ However, it contains **procedural duplication** that should be offloaded to the 
 ### A. Redundant Platform Tooling (`admin/jj-install.sh` & `admin/jj-update.sh`)
 - **Problem**: `gitea-config/admin/jj-install.sh` (291 lines) and `admin/jj-update.sh` are local duplicates of the Jujutsu installer.
 - **Why It Matters**: Developer tooling installation belongs to the host environment platform (`zed-standards` / `dev-bootstrap`), not inside an application service repository. When the upstream installer was improved (e.g. adding version comparison and upgrade logic), `gitea-config` remained stuck on an older version.
-- **Fix**: Remove both files from `gitea-config`. Rely on the host's existing `jj` or the centralized library at `~/.local/lib/dev-bootstrap/jj-install.sh`.
+- **Fix**: Remove both files from `gitea-config`. Rely on the host's existing `jj` or the centralized installer at `~/Projects/zed-standards/admin/jj-install.sh` (also mirrored as `admin/jj-install.py`).
 
 ### B. Duplicated Site Selection Logic
 - **Problem**: `admin/site-profile.sh` (lines 20–59) and `admin/gitea-deploy.sh` (lines 72–101) each implement their own Bash loop to find directories in `site-conf/`, sort them, format a numbered menu, and validate integer input.

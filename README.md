@@ -9,12 +9,13 @@ A centralized repository serving two complementary purposes:
 ```text
 zed-standards/
 ├── AGENTS.md                  # Personal engineering standards & architectural axioms
-├── install.sh                 # Linker script (Bash implementation, preserved for A/B testing)
-├── install.py                 # Linker script (Strongly-typed Python implementation)
+├── install.sh                 # Linker script (Bash implementation; the reference standard)
+├── install.py                 # Linker script (Python mirror, kept behaviorally aligned with install.sh)
 ├── admin/
-│   ├── jj-install.sh          # Jujutsu (jj) installer & auto-upgrader
-│   ├── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
-│   └── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
+│   ├── jj-install.sh          # Jujutsu (jj) installer & auto-upgrader (Bash reference)
+│   ├── jj-install.py          # Jujutsu (jj) installer & auto-upgrader (Python mirror)
+│   ├── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
+│   └── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
 ├── lib/                       # Shared platform library (symlinked to ~/.local/lib/dev-bootstrap)
 │   ├── lib-common.sh          # Loader for all platform primitives
 │   ├── lib-platform.sh        # OS & CPU architecture detection (amd64, arm64, musl targets)
@@ -23,7 +24,7 @@ zed-standards/
 │   ├── lib-secret.sh          # Diceware passphrase generator & proof-of-capture ceremony
 │   ├── lib-cidata.sh          # NoCloud Cloud-Init ISO generation helper
 │   ├── lib-telemetry.sh       # Healthchecks.io & NTFY push telemetry helpers
-│   └── site_profile.py        # Universal Stage 1 site profile manager & INI merge engine
+│   └── site-profile.py        # Universal Stage 1 site profile manager & INI merge engine
 ├── docs/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
 │   └── remote-development-workflow.md # Peer Jujutsu sync & direct SSH deployment workflow
@@ -318,12 +319,13 @@ bash ~/Projects/zed-standards/admin/host-bootstrap.sh --force
 
 ---
 
-### `admin/jj-install.sh`
-A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, and checks installed binary versions before downloading.
+### `admin/jj-install.sh` / `admin/jj-install.py`
+A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, and checks installed binary versions before downloading. The Bash script is the reference; the Python version mirrors the same flags and behavior.
 
 **Usage:**
 ```bash
 ./admin/jj-install.sh [OPTIONS]
+python3 ./admin/jj-install.py [OPTIONS]
 ```
 
 **Options & Flags:**
@@ -337,7 +339,7 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
 | `-h, --help` | Displays usage summary. |
 
 **Auto-Upgrade Behavior:**
-If `jj` is already present, `jj-install.sh` extracts the current version (e.g. `0.46.0`), compares it against the latest release tag (e.g. `0.47.1`), and only downloads if an upgrade is available.
+If `jj` is already present, the installer extracts the current version (e.g. `0.46.0`), compares it against the latest release tag (e.g. `0.47.1`), and only downloads if an upgrade is available.
 
 ---
 

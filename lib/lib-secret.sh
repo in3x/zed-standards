@@ -11,12 +11,19 @@ generate_diceware_passphrase() {
     local digits_count="${2:-7}"
     local wordlist="${3:-}"
 
-    # Try common wordlist locations if not explicitly passed
+    # Try common wordlist locations if not explicitly passed.
+    # Each candidate is tested for presence; a REPO_ROOT-relative path is
+    # only probed when REPO_ROOT is actually set.
     if [[ -z "$wordlist" || ! -f "$wordlist" ]]; then
-        for candidate in \
-            "${REPO_ROOT:-}/provisioning/wordlists/eff-large-words.txt" \
-            "/usr/local/share/dict/eff-words.txt" \
-            "/usr/share/dict/words"; do
+        local -a candidates=()
+        if [[ -n "${REPO_ROOT:-}" ]]; then
+            candidates+=("${REPO_ROOT}/provisioning/wordlists/eff-large-words.txt")
+        fi
+        candidates+=(
+            "/usr/local/share/dict/eff-words.txt"
+            "/usr/share/dict/words"
+        )
+        for candidate in "${candidates[@]}"; do
             if [[ -f "$candidate" ]]; then
                 wordlist="$candidate"
                 break

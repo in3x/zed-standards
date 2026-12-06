@@ -21,7 +21,10 @@ SOURCE_AGENTS = REPO_DIR / "AGENTS.md"
 def link_project(raw_target: Path | str = ".") -> int:
     target_proj = Path(raw_target).resolve()
     if not target_proj.is_dir():
-        print(f"[-] Error: Project directory '{target_proj}' does not exist.", file=sys.stderr)
+        print(
+            f"[-] Error: Project directory '{target_proj}' does not exist.",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"[+] Linking Zed standards to project: {target_proj}")
@@ -40,9 +43,13 @@ def link_project(raw_target: Path | str = ".") -> int:
             if dest_skill.is_symlink():
                 dest_skill.unlink()
                 dest_skill.symlink_to(skill, target_is_directory=True)
-                print(f"    [+] Refreshed skill: .agents/skills/{skill_name} -> {skill}")
+                print(
+                    f"    [+] Refreshed skill: .agents/skills/{skill_name} -> {skill}"
+                )
             elif dest_skill.exists():
-                print(f"    [!] Notice: .agents/skills/{skill_name} is a local directory (left untouched).")
+                print(
+                    f"    [!] Notice: .agents/skills/{skill_name} is a local directory (left untouched)."
+                )
             else:
                 dest_skill.symlink_to(skill, target_is_directory=True)
                 print(f"    [+] Linked skill: .agents/skills/{skill_name} -> {skill}")
@@ -54,40 +61,38 @@ def link_project(raw_target: Path | str = ".") -> int:
         target_agents.symlink_to(SOURCE_AGENTS)
         print(f"    [+] Refreshed symlink: AGENTS.md -> {SOURCE_AGENTS}")
     elif target_agents.exists():
-        print("    [!] Notice: Project has an existing AGENTS.md file (left untouched).")
+        print(
+            "    [!] Notice: Project has an existing AGENTS.md file (left untouched)."
+        )
     else:
         target_agents.symlink_to(SOURCE_AGENTS)
         print(f"    [+] Linked AGENTS.md -> {SOURCE_AGENTS}")
 
     # 3. Prevent Git / Jujutsu working-copy pollution
-    git_dir = target_proj / ".git"
-    if git_dir.is_dir():
-        exclude_file = git_dir / "info" / "exclude"
-        exclude_file.parent.mkdir(parents=True, exist_ok=True)
-        existing_lines = exclude_file.read_text(encoding="utf-8").splitlines() if exclude_file.is_file() else []
-        new_entries = []
-        for entry in [".agents/", "AGENTS.md"]:
-            if entry not in existing_lines:
-                new_entries.append(entry)
+    # In Jujutsu (.jj) repositories, unignored files are auto-snapshotted into
+    # commits. Register patterns in .gitignore when a .jj repo or a .gitignore
+    # already exists, and in .git/info/exclude when a .git repo exists.
+    EXCLUDE_PATTERNS = [".agents/", "AGENTS.md", ".zed/"]
+
+    def _register(path: Path, label: str) -> None:
+        existing_lines = (
+            path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        )
+        new_entries = [e for e in EXCLUDE_PATTERNS if e not in existing_lines]
         if new_entries:
-            with exclude_file.open("a", encoding="utf-8") as f:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as f:
                 if existing_lines and existing_lines[-1].strip() != "":
                     f.write("\n")
                 for entry in new_entries:
                     f.write(f"{entry}\n")
-                    print(f"    [+] Registered '{entry}' in .git/info/exclude")
-    elif (target_proj / ".jj").is_dir():
-        # Pure Jujutsu repo without .git: ensure .gitignore has entries
-        gitignore = target_proj / ".gitignore"
-        existing_lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.is_file() else []
-        new_entries = [e for e in [".agents/", "AGENTS.md"] if e not in existing_lines]
-        if new_entries:
-            with gitignore.open("a", encoding="utf-8") as f:
-                if existing_lines and existing_lines[-1].strip() != "":
-                    f.write("\n")
-                for entry in new_entries:
-                    f.write(f"{entry}\n")
-                    print(f"    [+] Registered '{entry}' in .gitignore")
+                    print(f"    [+] Registered '{entry}' in {label}")
+
+    if (target_proj / ".jj").is_dir() or (target_proj / ".gitignore").is_file():
+        _register(target_proj / ".gitignore", ".gitignore")
+
+    if (target_proj / ".git").is_dir():
+        _register(target_proj / ".git" / "info" / "exclude", ".git/info/exclude")
 
     print(f"[+] Project setup complete for: {target_proj}")
     return 0
@@ -96,38 +101,58 @@ def link_project(raw_target: Path | str = ".") -> int:
 def clean_project(raw_target: Path | str = ".") -> int:
     target_proj = Path(raw_target).resolve()
     if not target_proj.is_dir():
-        print(f"[-] Error: Project directory '{target_proj}' does not exist.", file=sys.stderr)
+        print(
+            f"[-] Error: Project directory '{target_proj}' does not exist.",
+            file=sys.stderr,
+        )
         return 1
 
-    print(f"[+] Cleaning zed-standards symlinks from: {target_proj}")
+    print(f"[*] Cleaning zed-standards links from: {target_proj}")
 
-    # 1. Clean AGENTS.md symlink
+    def _points_to_standards(link: Path) -> bool:
+        """True only if the symlink target references this zed-standards repo."""
+        try:
+            target = os.readlink(link)
+        except OSError:
+            return False
+        return "zed-standards" in target
+
+    # 1. Safely remove AGENTS.md ONLY if it points to zed-standards
     target_agents = target_proj / "AGENTS.md"
     if target_agents.is_symlink():
-        target_agents.unlink()
-        print("    [+] Removed symlink: AGENTS.md")
+        if _points_to_standards(target_agents):
+            target_agents.unlink()
+            print("    [-] Removed zed-standards symlink: AGENTS.md")
+        else:
+            print(
+                f"    [=] Kept external symlink: AGENTS.md -> {os.readlink(target_agents)}"
+            )
     elif target_agents.exists():
-        print("    [!] Preserved project-authored file: AGENTS.md")
+        print("    [=] Kept project-native file: AGENTS.md")
 
-    # 2. Clean .agents/skills/ symlinks
+    # 2. Safely remove ONLY individual skills pointing to zed-standards
     proj_skills_dir = target_proj / ".agents" / "skills"
     if proj_skills_dir.is_dir():
         for item in sorted(proj_skills_dir.iterdir()):
             if item.is_symlink():
-                item.unlink()
-                print(f"    [+] Removed skill symlink: {item.name}")
-            else:
-                print(f"    [!] Preserved local skill: {item.name}")
+                if _points_to_standards(item):
+                    item.unlink()
+                    print(f"    [-] Removed zed-standards skill: {item.name}")
+                else:
+                    print(
+                        f"    [=] Kept external symlink: {item.name} -> {os.readlink(item)}"
+                    )
+            elif item.exists():
+                print(f"    [=] Kept project-native skill: {item.name}")
 
-        # Remove skills directory if empty
+        # Clean up empty parent directories if nothing else remains
         try:
             proj_skills_dir.rmdir()
             (target_proj / ".agents").rmdir()
-            print("    [+] Cleaned empty .agents/ container directory.")
         except OSError:
             pass
 
-    print(f"[+] Clean complete for: {target_proj}")
+    print(f"[+] Project cleanup complete for: {target_proj}")
     return 0
 
 
@@ -136,7 +161,9 @@ def link_lib_only() -> int:
     user_lib_dir.mkdir(parents=True, exist_ok=True)
     target_symlink = user_lib_dir / "dev-bootstrap"
 
-    print("[+] Installing dev-bootstrap shared platform library (Audience B / Headless)...")
+    print(
+        "[+] Installing dev-bootstrap shared platform library (Audience B / Headless)..."
+    )
     if target_symlink.is_symlink() or target_symlink.exists():
         if target_symlink.is_symlink() or target_symlink.is_file():
             target_symlink.unlink()
@@ -194,7 +221,9 @@ def link_global() -> int:
                 dest_skill.symlink_to(skill, target_is_directory=True)
                 print(f"    [+] Refreshed skill: {dest_skill} -> {skill}")
             elif dest_skill.exists():
-                print(f"    [!] Notice: {dest_skill} is a local directory (left untouched).")
+                print(
+                    f"    [!] Notice: {dest_skill} is a local directory (left untouched)."
+                )
             else:
                 dest_skill.symlink_to(skill, target_is_directory=True)
                 print(f"    [+] Linked skill: {dest_skill} -> {skill}")
@@ -217,7 +246,9 @@ def link_global() -> int:
     is_wsl = False
     proc_ver = Path("/proc/version")
     if proc_ver.is_file():
-        is_wsl = "microsoft" in proc_ver.read_text(encoding="utf-8", errors="ignore").lower()
+        is_wsl = (
+            "microsoft" in proc_ver.read_text(encoding="utf-8", errors="ignore").lower()
+        )
 
     if is_wsl or "SSH_CONNECTION" in os.environ:
         print()
@@ -281,10 +312,12 @@ Profiles & Examples:
     group.add_argument(
         "-c",
         "--clean",
+        "--unlink",
         nargs="?",
         const=".",
         metavar="PATH",
-        help="Safely remove zed-standards symlinks from a project workspace.",
+        help="Safely remove zed-standards symlinks from a project workspace "
+        "without deleting native project files or non-standards skills.",
     )
 
     parser.add_argument(
@@ -310,7 +343,10 @@ Profiles & Examples:
         if target_path.is_dir():
             return link_project(target_path)
         else:
-            print(f"[-] Error: Directory '{args.target_dir}' does not exist.", file=sys.stderr)
+            print(
+                f"[-] Error: Directory '{args.target_dir}' does not exist.",
+                file=sys.stderr,
+            )
             return 1
     else:
         parser.print_help()

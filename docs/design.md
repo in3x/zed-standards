@@ -117,7 +117,8 @@ To eliminate boilerplate duplication across administrative and operational scrip
 ├── lib-deploy.sh              # Safe file placement with change detection, diff prompts, and permissions
 ├── lib-secret.sh              # Diceware passphrase generator & proof-of-capture ceremony
 ├── lib-cidata.sh              # NoCloud Cloud-Init ISO generation helper
-└── lib-telemetry.sh           # Healthchecks.io & NTFY push notification alerting helpers
+├── lib-telemetry.sh           # Healthchecks.io & NTFY push notification alerting helpers
+└── site-profile.py            # Universal Stage 1 site profile manager & INI merge engine
 ```
 
 ### Usage in Other Repositories
