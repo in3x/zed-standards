@@ -9,10 +9,10 @@ A centralized repository serving two complementary purposes:
 ```text
 zed-standards/
 ├── AGENTS.md                  # Personal engineering standards & architectural axioms
-├── install.sh                 # Linker script (Bash implementation; the reference standard)
-├── install.py                 # Linker script (Python mirror, kept behaviorally aligned with install.sh)
+├── install.sh                 # Linker script (Bash implementation)
+├── install.py                 # Linker script (Python implementation, kept behaviorally aligned with install.sh)
 ├── admin/
-│   ├── jj-install.sh          # Jujutsu (jj) installer & auto-upgrader (Bash reference)
+│   ├── jj-install.sh          # Jujutsu (jj) installer & auto-upgrader (Bash)
 │   ├── jj-install.py          # Jujutsu (jj) installer & auto-upgrader (Python mirror)
 │   ├── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
 │   └── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
@@ -320,7 +320,7 @@ bash ~/Projects/zed-standards/admin/host-bootstrap.sh --force
 ---
 
 ### `admin/jj-install.sh` / `admin/jj-install.py`
-A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, and checks installed binary versions before downloading. The Bash script is the reference; the Python version mirrors the same flags and behavior.
+A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, and checks installed binary versions before downloading. The Python version mirrors the same flags and behavior. Per the language choice rule in `AGENTS.md`, either implementation may be primary depending on which has the security/readability/speed advantage for the task; keep the pair behaviorally aligned.
 
 **Usage:**
 ```bash

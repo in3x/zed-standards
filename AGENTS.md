@@ -61,6 +61,7 @@
     5. Push updated bookmark & commits to remote: `jj git push --remote origin --bookmark <branch>` (defaulting to `main`)
 
 ## Script & Tooling Architecture
+- **Language Choice Rule**: Python is the standard when there is a security, readability, or speed advantage. Bash is the standard when the interface to system functionality is simpler in Bash. A mix of Python and Bash is fine when it makes sense structurally (e.g. Python control plane + thin Bash OS runners).
 - **Single-Purpose Scripts**: Keep one script to one function (or very closely related functions).
 - **Separation of Concerns**:
   1. **Application / Runtime Scripts**: Executables that perform the operational work of the package (`scripts/`).
@@ -79,6 +80,7 @@
 - **Interpreter & Safety Standards**:
   - Bash: Always start with `set -euo pipefail`.
   - Python: Use `#!/usr/bin/env python3`. For scripts with third-party dependencies, declare inline metadata via PEP 723 (`# /// script`). Prefer standard library when feasible.
+- **Never mutate config/secret files with `sed` interpolation of raw user input**: a value containing `|`, `&`, `\`, or re.sub escapes (`\1`, `\g<...>`) corrupts the file or injects replacement text. Use a literal-writing helper instead (e.g. Python `set_config_variable` with a lambda replacement, or the `updates-notify set` CLI).
 
 ## Command & Documentation Reference Linking
 - **Inline, Non-Intrusive Command Links**: Whenever referencing an operational, administrative, or deployment script in READMEs, guides, or workflow instructions, format the script name as a clickable anchor link (e.g. [`admin/gitea-deploy.sh`](#admingitea-deploysh)).
