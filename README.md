@@ -38,6 +38,7 @@ zed-standards/
 │   ├── yaml-config-pattern/       # YAML templates, comment preservation, yq/ruamel.yaml
 │   ├── toml-config-pattern/       # TOML configuration tables, tomlkit/tomllib patterns
 │   └── soml-config-pattern/       # SOML (Sindre's Objectively Marvelous Language) conventions
+├── PROBLEMS-FOR-FUTURE-ME.md      # Dated log tracking deferred technical debt and cleanup triggers
 └── README.md
 ```
 
@@ -51,6 +52,15 @@ zed-standards/
 4. **Transparent Dotfile Management**: Never modify `~/.bashrc` silently. Always explain what, why, and how it benefits the user before prompting for confirmation to wire up `~/.bashrc.d`.
 5. **Two-Stage Config Lifecycle**: Upstream `conf/` templates (Bash env, JSON, YAML, TOML, SOML) merge non-destructively into `site-conf/<site>/` via `site-profile` tools, which in turn deploy to system targets via deploy tools.
 6. **Lean Invariants in `AGENTS.md` + On-Demand Skill Bundles**: Universal invariants are kept lean in `AGENTS.md` to conserve context window tokens, while specialized skills bundle complete, executable packaging recipes (`build-zipapp.sh`, `site-profile.sh`, clean-slate testing runbooks) summoned strictly on demand.
+7. **Deferred Technical Debt Tracking (`PROBLEMS-FOR-FUTURE-ME.md`)**: Repositories maintain an explicit, top-level dated log (`PROBLEMS-FOR-FUTURE-ME.md`) capturing intentional technical debt, transition workarounds, and future cleanup triggers directly alongside the codebase—keeping debt visible to human operators without digging through agent configuration files.
+
+## Deferred Technical Debt & "Problems for Future Me"
+
+To maintain engineering momentum without losing track of necessary cleanups, repositories adhere to the **`PROBLEMS-FOR-FUTURE-ME.md`** standard:
+
+- **Why It Exists:** During rapid development or cross-machine migrations, you frequently introduce temporary workarounds or compatibility bridges (such as backward-compatible fallback checks while secondary machines catch up). If buried in code comments, these temporary measures become permanent clutter. If logged in external issue trackers, they lose direct context with the code.
+- **The Human Benefit:** A human developer or operator can open `PROBLEMS-FOR-FUTURE-ME.md` at any time to understand *what* is deferred, *when* it was logged, *why* it exists, and the exact *trigger* for deleting or resolving it—without needing to parse internal agent instruction files.
+- **Entry Standards:** Every entry must be dated (`YYYY-MM-DD`) and include the problem description, reason for deferral, and resolution criteria.
 
 ## Operational Topologies & Workflows
 
