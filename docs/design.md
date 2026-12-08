@@ -129,6 +129,44 @@ source "${HOME}/.local/lib/dev-bootstrap/lib-common.sh"
 ARCH="$(detect_arch_alias)"       # "amd64" or "arm64"
 SITE="$(resolve_site "${1:-}")"   # CLI arg or numbered menu
 ```
+
+---
+
+## 6. The Instruction Hierarchy: Lean Invariants vs. On-Demand Skill Bundles
+
+A key architectural evolution in `zed-standards` is the decoupling of **Universal Invariants** from **Executable Execution Bundles**:
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                   Tier 1: Global Invariants (AGENTS.md)                │
+│                                                                        │
+│  - Evaluated on EVERY interaction across ALL projects.                 │
+│  - Kept strictly lean (under ~100 lines) to conserve context tokens.   │
+│  - Enforces: Naming rules, VCS (jj), WSL topology, linter paths.      │
+│  - Holds zero packaging boilerplate; points to specialized skills.     │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    │ On-Demand Lookup via skill tool
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│              Tier 2: Specialized Skill Bundles (skills/*/SKILL.md)     │
+│                                                                        │
+│  - Evaluated ONLY when matching tasks are actively performed.          │
+│  - Full self-contained runbooks with executable recipes:               │
+│      • package-scaffolding : build-zipapp.sh, install.sh templates    │
+│      • site-conf-pattern   : admin/site-profile.sh deep merge bundle   │
+│      • vm-provisioner-pattern : 2/3-layer model, clean-slate workflow  │
+│      • script-conventions  : ~/.bashrc.d and safety preambles          │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### Architectural Principles:
+1. **Context Window Hygiene & Token Economics:**
+   Loading monolithic runbooks on every interaction burns tokens and pollutes the model's working memory with irrelevant rules. Tier 1 (`AGENTS.md`) provides the architectural index, while Tier 2 (`skills/`) provides deep domain knowledge on demand.
+2. **Bundling Build & Packaging with the Pattern:**
+   A skill must not be merely a conceptual description; it should bundle the exact build scripts, test runners, and installer recipes required to deliver that pattern.
+3. **Automated Distribution:**
+   `install.sh` ensures that when a new capability or updated build recipe is introduced to `zed-standards/skills/`, every active repository immediately inherits it without manual synchronization.
 Because `~/.local/lib/dev-bootstrap` is a symlink to `zed-standards/lib`, improvements made to platform primitives are instantly available across all repositories on that host without running secondary deployment commands.
 
 ---

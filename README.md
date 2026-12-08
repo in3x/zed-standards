@@ -29,8 +29,9 @@ zed-standards/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
 │   └── remote-development-workflow.md # Peer Jujutsu sync & direct SSH deployment workflow
 ├── skills/
-│   ├── package-scaffolding/       # Standard directory layout, root vs. user mode targets
-│   ├── site-conf-pattern/         # Site-specific profile isolation & deterministic resolution
+│   ├── package-scaffolding/       # Standard directory layout, zipapp build bundle, root vs. user mode
+│   ├── site-conf-pattern/         # Site-specific profile isolation & two-stage merge bundle
+│   ├── vm-provisioner-pattern/    # Hypervisor-modular VM provisioning, 2/3-layer model, clean-slate testing
 │   ├── script-conventions/        # Bash script naming, templates, ~/.bashrc.d provisioning
 │   ├── python-script-conventions/ # Python script structure, PEP 723, CLI/menu site selection
 │   ├── json-config-pattern/       # JSON configuration templates, jq/Python deep merges
@@ -49,6 +50,7 @@ zed-standards/
    - **User Mode**: Executables to `~/.local/bin`, configs to `~/.config/<project>/`.
 4. **Transparent Dotfile Management**: Never modify `~/.bashrc` silently. Always explain what, why, and how it benefits the user before prompting for confirmation to wire up `~/.bashrc.d`.
 5. **Two-Stage Config Lifecycle**: Upstream `conf/` templates (Bash env, JSON, YAML, TOML, SOML) merge non-destructively into `site-conf/<site>/` via `site-profile` tools, which in turn deploy to system targets via deploy tools.
+6. **Lean Invariants in `AGENTS.md` + On-Demand Skill Bundles**: Universal invariants are kept lean in `AGENTS.md` to conserve context window tokens, while specialized skills bundle complete, executable packaging recipes (`build-zipapp.sh`, `site-profile.sh`, clean-slate testing runbooks) summoned strictly on demand.
 
 ## Operational Topologies & Workflows
 

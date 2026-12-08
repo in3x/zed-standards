@@ -90,46 +90,14 @@
   3. Concrete invocation examples.
 - **Principle**: Keep high-level workflows and topology narratives uncluttered while giving operators instant, click-through access to full command mechanics.
 
-## Deterministic Site Selection (CLI or Menu)
-- **Zero Magic**: Do not use environment variables, local state files, or hostname guessing to deduce sites.
-- **Strict Rule**:
-  1. If site argument is passed on CLI (`$1`), validate and use it directly.
-  2. If omitted, present an interactive numbered menu listing profiles from `site-conf/`.
+## Domain Standards & Specialized Skill Index
+Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:
 
-## Installation Targets: Root vs. User Mode & The `/opt` Symlink Standard
-Always explicitly display the chosen target paths to the user before applying changes.
-
-- **System Mode (Run as Root / Sudo)**:
-  - **Self-Contained Home**: `/opt/<project>/`
-  - **Executables & Runners**: `/opt/<project>/bin/`
-  - **Internal Libs & Zipapps**: `/opt/<project>/libexec/`
-  - **Universal Symlinks**: `/usr/local/bin/<cmd>` $\rightarrow$ `/opt/<project>/bin/<cmd>`
-  - **Configuration**: `/etc/<project>/`
-  - **Data / Storage**: `/var/lib/<project>/`
-  - **Architecture Rationale**: All application assets reside strictly self-contained within `/opt/<project>/`. Primary command entrypoints and runners are symlinked into `/usr/local/bin/`. This eliminates `$PATH` pollution (since `/usr/local/bin` is already in global `$PATH`), works seamlessly across interactive shells, non-interactive scripts (`#!/bin/bash`), `sudo`, cron, and systemd units (`ExecStart=/usr/local/bin/...`), and ensures uninstallation is as simple as unlinking and running `rm -rf /opt/<project>`.
-  - **SELinux & Permissions Guard**: On RHEL/CentOS systems where SELinux is active, installers must execute `restorecon -Rv /opt/<project>` to ensure binaries receive the `bin_t` context, avoiding systemd execution denials. Directory and executable permissions must be enforced at `0755 root:root`.
-  - **Note**: Never deploy an unorganized `scripts/` directory directly to `/opt/<project>/`. Production executables must reside in `bin/` or `libexec/`.
-
-- **User Mode (Run as Regular User)**:
-  - Executables: `~/.local/bin/`.
-  - Internal Libraries: `~/.local/lib/<project>/`.
-  - Configuration: `~/.config/<project>/`.
-  - Data: `~/.local/share/<project>/`.
-
-## Low-Friction PATH & Environment Setup (`~/.bashrc.d`)
-- **Never touch a user's `~/.bashrc` invisibly or unprompted**:
-  - If `~/.bashrc` does not source `~/.bashrc.d/`, **ask for explicit confirmation [y/N] before modifying `~/.bashrc`**.
-  - Clearly explain:
-    1. **What** will be appended (display the exact code snippet).
-    2. **Why** it is needed (enables modular drop-in scripts without editing `~/.bashrc`).
-    3. **How it benefits them** (future tools/packages install their PATH and env vars cleanly into isolated `~/.bashrc.d/<app>.bash` files without touching core dotfiles).
-  - If declined, respect their choice and display the manual export command.
-  - Once approved, place `~/.bashrc.d/<project>.bash` into `~/.bashrc.d/`.
-
-## Configuration & Two-Stage Merge Lifecycle
-- **`conf/` owns all templates**: Stores canonical upstream configuration templates and defaults (Bash env, JSON, YAML, TOML, SOML).
-- **`site-conf/` holds concrete site configs**: Under `site-conf/<site-id>/`, store actual configuration files with non-secret site values.
-- **Structured Deep Merges**: Upstream changes must add new keys/defaults into site profiles without clobbering site-specific customizations.
-- **Two-Stage Lifecycle**:
-  - **Stage 1 (Upstream Template -> Site Profile)**: Handled by `site-profile.sh` or `site-profile.py`. Copies on first run; performs a structured deep merge on subsequent runs.
-  - **Stage 2 (Site Profile -> Target Location)**: Handled by deployment scripts. Copies on first run; diffs and prompts before merging on subsequent runs.
+- **Site Configuration & Multi-Environment Profiles:**
+  Adhere to the [`site-conf-pattern`](.agents/skills/site-conf-pattern/SKILL.md) skill. Enforces zero-magic deterministic site selection (CLI argument `$1` first, interactive menu fallback; no environment variables or hostname guessing) and the two-stage lifecycle (`conf/` upstream templates $\rightarrow$ `site-conf/<site>/` concrete profiles $\rightarrow$ target deployment).
+- **Package Scaffolding, Packaging & Installation:**
+  Adhere to the [`package-scaffolding`](.agents/skills/package-scaffolding/SKILL.md) skill. Enforces the self-contained `/opt/<project>/` root hierarchy with `/usr/local/bin` symlinks for system mode, `~/.local/` for user mode, and bundles the standalone `build-zipapp.sh` script (with Python standard library import guard) and install/uninstall runners.
+- **Operational Scripting & PATH Wire-Up:**
+  Adhere to the [`script-conventions`](.agents/skills/script-conventions/SKILL.md) skill for Bash and [`python-script-conventions`](.agents/skills/python-script-conventions/SKILL.md) for Python. Enforces strict safety preambles (`set -euo pipefail`), dynamic repository roots, and the low-friction `~/.bashrc.d` drop-in rule (never touch `~/.bashrc` without explicit user confirmation).
+- **Virtual Machine Provisioning & Cloud-Init:**
+  Adhere to the [`vm-provisioner-pattern`](.agents/skills/vm-provisioner-pattern/SKILL.md) skill. Enforces the 2/3-layer deployment model (host provisioning $\rightarrow$ application setup $\rightarrow$ optional fleet maintenance), Netplan v2 MAC address matching, thin-provisioned sparse zvols, and the single-command provisioning pipeline.
