@@ -94,6 +94,12 @@
 - **Shared Platform Skills**: Accessible via the project's `.agents/skills` symlink (centralized in `zed-standards/skills`).
 - **Project-Specific Committed Skills**: If a repository defines domain skills committed to version control, they reside in `skills/<skill-name>/SKILL.md`. Always check both `.agents/skills/` and local `skills/` when seeking domain instructions.
 
+## Deferred Technical Debt & Future Tasks (`PROBLEMS-FOR-FUTURE-ME.md`)
+- Maintain a top-level file named `PROBLEMS-FOR-FUTURE-ME.md` in repository roots to log non-immediate issues, deferred technical debt, transition cleanups, and architectural items that need attention in the future.
+- **Entry Format & Rules**:
+  1. **Dated Entries**: Every logged issue must be clearly marked with its creation date (`YYYY-MM-DD`).
+  2. **Context & Triggers**: Describe the problem, why it is deferred (e.g. backward-compatibility transition window), and the trigger or criteria for resolving or deleting it.
+
 ## Domain Standards & Specialized Skill Index
 Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:
 
