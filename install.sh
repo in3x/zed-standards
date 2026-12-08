@@ -45,28 +45,41 @@ link_project() {
 
     echo "[+] Linking Zed standards to project: $target_proj"
 
-    # 1. Project Skills (.agents/skills/<skill-name>)
-    local proj_skills_dir="$target_proj/.agents/skills"
-    mkdir -p "$proj_skills_dir"
+    # 1. Project Skills Directory (.agents/skills -> zed-standards/skills)
+    local proj_agents_dir="$target_proj/.agents"
+    local proj_skills="$proj_agents_dir/skills"
+    mkdir -p "$proj_agents_dir"
 
-    if [[ -d "$REPO_DIR/skills" ]]; then
-        for skill in "$REPO_DIR/skills/"*; do
-            if [[ -d "$skill" ]]; then
-                local skill_name
-                skill_name="$(basename "$skill")"
-                local dest_skill="$proj_skills_dir/$skill_name"
-
-                if [[ -L "$dest_skill" ]]; then
-                    ln -sfn "$skill" "$dest_skill"
-                    echo "    [+] Refreshed skill: .agents/skills/$skill_name -> $skill"
-                elif [[ -e "$dest_skill" ]]; then
-                    echo "    [!] Notice: .agents/skills/$skill_name is a local directory (left untouched)."
-                else
-                    ln -s "$skill" "$dest_skill"
-                    echo "    [+] Linked skill: .agents/skills/$skill_name -> $skill"
-                fi
+    if [[ -L "$proj_skills" ]]; then
+        # Already a symlink: refresh to canonical path
+        ln -sfn "$REPO_DIR/skills" "$proj_skills"
+        echo "    [+] Refreshed skills symlink: .agents/skills -> $REPO_DIR/skills"
+    elif [[ -d "$proj_skills" ]]; then
+        # Check if legacy directory contains any real, non-symlink files
+        local has_real_files=false
+        for item in "$proj_skills"/*; do
+            [[ -e "$item" ]] || continue
+            if [[ ! -L "$item" ]]; then
+                has_real_files=true
+                break
             fi
         done
+
+        if [[ "$has_real_files" == true ]]; then
+            echo "    [!] Warning: '.agents/skills' is a real directory containing non-symlink files."
+            echo "        To upgrade to the centralized zed-standards model, move any custom skills"
+            echo "        to 'skills/' in your project or backup and remove '.agents/skills':"
+            echo "          rm -rf \"$proj_skills\""
+            echo "        Then re-run: $(basename "$0") --project \"$target_proj\""
+        else
+            # Safe auto-migration: only contained legacy symlinks from previous installer
+            rm -rf "$proj_skills"
+            ln -s "$REPO_DIR/skills" "$proj_skills"
+            echo "    [+] Migrated legacy directory to single symlink: .agents/skills -> $REPO_DIR/skills"
+        fi
+    else
+        ln -s "$REPO_DIR/skills" "$proj_skills"
+        echo "    [+] Linked skills directory: .agents/skills -> $REPO_DIR/skills"
     fi
 
     # 2. AGENTS.md (Non-destructive)

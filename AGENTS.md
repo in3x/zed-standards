@@ -90,6 +90,10 @@
   3. Concrete invocation examples.
 - **Principle**: Keep high-level workflows and topology narratives uncluttered while giving operators instant, click-through access to full command mechanics.
 
+## Skills Discovery Architecture
+- **Shared Platform Skills**: Accessible via the project's `.agents/skills` symlink (centralized in `zed-standards/skills`).
+- **Project-Specific Committed Skills**: If a repository defines domain skills committed to version control, they reside in `skills/<skill-name>/SKILL.md`. Always check both `.agents/skills/` and local `skills/` when seeking domain instructions.
+
 ## Domain Standards & Specialized Skill Index
 Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:
 
