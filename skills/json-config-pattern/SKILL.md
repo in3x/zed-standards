@@ -55,6 +55,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Recursively merges override into base without mutating inputs."""
     merged = base.copy()
@@ -65,10 +66,13 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
             merged[key] = value
     return merged
 
+
 def update_site_json(template_path: Path, site_config_path: Path) -> None:
     if not site_config_path.exists():
         site_config_path.parent.mkdir(parents=True, exist_ok=True)
-        site_config_path.write_text(template_path.read_text(encoding="utf-8"), encoding="utf-8")
+        site_config_path.write_text(
+            template_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
         print(f"[+] Initialized {site_config_path} from {template_path}")
         return
 

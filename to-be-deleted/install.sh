@@ -100,7 +100,7 @@ link_project() {
     if [[ -d "$target_proj/.jj" ]] || [[ -f "$target_proj/.gitignore" ]]; then
         local gitignore_file="$target_proj/.gitignore"
         touch "$gitignore_file"
-        for pattern in ".agents/" "AGENTS.md" ".zed/"; do
+        for pattern in ".agents/" "AGENTS.md" ".zed/" "admin/dependencies.sh"; do
             if ! grep -qxF "$pattern" "$gitignore_file" 2>/dev/null; then
                 echo "$pattern" >> "$gitignore_file"
                 echo "    [+] Registered '$pattern' in .gitignore"
@@ -111,12 +111,27 @@ link_project() {
     if [[ -d "$target_proj/.git" ]]; then
         local exclude_file="$target_proj/.git/info/exclude"
         mkdir -p "$(dirname "$exclude_file")"
-        for pattern in ".agents/" "AGENTS.md" ".zed/"; do
+        for pattern in ".agents/" "AGENTS.md" ".zed/" "admin/dependencies.sh"; do
             if ! grep -qxF "$pattern" "$exclude_file" 2>/dev/null; then
                 echo "$pattern" >> "$exclude_file"
                 echo "    [+] Registered '$pattern' in .git/info/exclude"
             fi
         done
+    fi
+
+    # 4. Workstation & Platform Dependency Checker (admin/dependencies.sh)
+    if [[ -d "$target_proj/admin" ]]; then
+        local target_dep="$target_proj/admin/dependencies.sh"
+        if [[ -L "$target_dep" || ! -e "$target_dep" ]]; then
+            ln -sf "$REPO_DIR/admin/dependencies.sh" "$target_dep"
+            echo "    [+] Linked admin/dependencies.sh -> $REPO_DIR/admin/dependencies.sh"
+        fi
+    fi
+
+    # 5. Run workstation dependency audit
+    if [[ -x "$REPO_DIR/admin/dependencies.sh" ]]; then
+        echo "    [*] Running workstation dependency audit..."
+        "$REPO_DIR/admin/dependencies.sh" --check || true
     fi
 
     echo "[+] Project setup complete for: $target_proj"
@@ -169,6 +184,17 @@ clean_project() {
         # Clean up empty parent directories if nothing else remains
         rmdir "$proj_skills_dir" 2>/dev/null || true
         rmdir "$target_proj/.agents" 2>/dev/null || true
+    fi
+
+    # 3. Safely remove admin/dependencies.sh ONLY if it points to zed-standards
+    local target_dep="$target_proj/admin/dependencies.sh"
+    if [[ -L "$target_dep" ]]; then
+        local target
+        target="$(readlink "$target_dep" || true)"
+        if [[ "$target" == *"/zed-standards/"* || "$target" == *"zed-standards"* ]]; then
+            rm -f "$target_dep"
+            echo "    [-] Removed zed-standards symlink: admin/dependencies.sh"
+        fi
     fi
 
     echo "[+] Project cleanup complete for: $target_proj"

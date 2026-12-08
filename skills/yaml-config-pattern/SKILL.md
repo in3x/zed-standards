@@ -63,6 +63,7 @@ Use `ruamel.yaml` when round-tripping to preserve comments:
 from pathlib import Path
 from ruamel.yaml import YAML
 
+
 def update_site_yaml(template_path: Path, site_config_path: Path) -> None:
     yaml = YAML()
     yaml.preserve_quotes = True
@@ -70,7 +71,9 @@ def update_site_yaml(template_path: Path, site_config_path: Path) -> None:
 
     if not site_config_path.exists():
         site_config_path.parent.mkdir(parents=True, exist_ok=True)
-        site_config_path.write_text(template_path.read_text(encoding="utf-8"), encoding="utf-8")
+        site_config_path.write_text(
+            template_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
         print(f"[+] Initialized {site_config_path}")
         return
 

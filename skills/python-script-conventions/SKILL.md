@@ -51,6 +51,7 @@ Mirror the project's zero-magic standard: never deduce sites from hostnames or e
 import sys
 from pathlib import Path
 
+
 def resolve_site(cli_site: str | None = None, repo_root: Path = REPO_ROOT) -> str:
     site_conf_dir = repo_root / "site-conf"
 
@@ -58,13 +59,19 @@ def resolve_site(cli_site: str | None = None, repo_root: Path = REPO_ROOT) -> st
     if cli_site:
         target = site_conf_dir / cli_site
         if not target.is_dir():
-            print(f"[-] Error: Site profile 'site-conf/{cli_site}' does not exist.", file=sys.stderr)
+            print(
+                f"[-] Error: Site profile 'site-conf/{cli_site}' does not exist.",
+                file=sys.stderr,
+            )
             sys.exit(1)
         return cli_site
 
     # 2. Collect available site profiles
     if not site_conf_dir.is_dir():
-        print(f"[-] Error: Directory 'site-conf/' not found at {site_conf_dir}.", file=sys.stderr)
+        print(
+            f"[-] Error: Directory 'site-conf/' not found at {site_conf_dir}.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     sites = sorted([d.name for d in site_conf_dir.iterdir() if d.is_dir()])
@@ -74,7 +81,10 @@ def resolve_site(cli_site: str | None = None, repo_root: Path = REPO_ROOT) -> st
 
     # 3. Interactive menu fallback
     if not sys.stdin.isatty():
-        print("[-] Error: Site argument required in non-interactive environment.", file=sys.stderr)
+        print(
+            "[-] Error: Site argument required in non-interactive environment.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     print("Select a site profile:", file=sys.stderr)
@@ -101,6 +111,7 @@ Detect privileges and resolve filesystem destinations explicitly:
 ```python
 import os
 from pathlib import Path
+
 
 def get_install_targets(project_name: str) -> dict[str, Path]:
     is_root = (os.geteuid() == 0) if hasattr(os, "geteuid") else False
@@ -135,16 +146,20 @@ Use `argparse` and structured `main()`:
 import argparse
 import sys
 
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Operational tool description.")
     parser.add_argument("site", nargs="?", help="Site profile name from site-conf/")
-    parser.add_argument("--dry-run", action="store_true", help="Simulate actions without writing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Simulate actions without writing"
+    )
     args = parser.parse_args()
 
     site = resolve_site(args.site)
     print(f"[+] Active site profile: {site}")
     # Perform work here...
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -29,30 +29,33 @@ def link_project(raw_target: Path | str = ".") -> int:
 
     print(f"[+] Linking Zed standards to project: {target_proj}")
 
-    # 1. Project Skills (.agents/skills/<skill-name>)
-    proj_skills_dir = target_proj / ".agents" / "skills"
-    proj_skills_dir.mkdir(parents=True, exist_ok=True)
+    # 1. Project Skills Directory (.agents/skills -> zed-standards/skills)
+    proj_agents_dir = target_proj / ".agents"
+    proj_skills = proj_agents_dir / "skills"
+    proj_agents_dir.mkdir(parents=True, exist_ok=True)
 
-    if SKILLS_DIR.is_dir():
-        for skill in sorted(SKILLS_DIR.iterdir()):
-            if not skill.is_dir():
-                continue
-            skill_name = skill.name
-            dest_skill = proj_skills_dir / skill_name
-
-            if dest_skill.is_symlink():
-                dest_skill.unlink()
-                dest_skill.symlink_to(skill, target_is_directory=True)
-                print(
-                    f"    [+] Refreshed skill: .agents/skills/{skill_name} -> {skill}"
-                )
-            elif dest_skill.exists():
-                print(
-                    f"    [!] Notice: .agents/skills/{skill_name} is a local directory (left untouched)."
-                )
-            else:
-                dest_skill.symlink_to(skill, target_is_directory=True)
-                print(f"    [+] Linked skill: .agents/skills/{skill_name} -> {skill}")
+    if proj_skills.is_symlink():
+        proj_skills.unlink()
+        proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
+        print(f"    [+] Refreshed skills symlink: .agents/skills -> {SKILLS_DIR}")
+    elif proj_skills.is_dir():
+        has_real_files = any(not item.is_symlink() for item in proj_skills.iterdir())
+        if has_real_files:
+            print(
+                "    [!] Warning: '.agents/skills' is a real directory containing non-symlink files."
+            )
+            print(
+                "        Move custom skills to 'skills/' or remove '.agents/skills' to upgrade."
+            )
+        else:
+            shutil.rmtree(proj_skills)
+            proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
+            print(
+                f"    [+] Migrated legacy directory to single symlink: .agents/skills -> {SKILLS_DIR}"
+            )
+    else:
+        proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
+        print(f"    [+] Linked skills directory: .agents/skills -> {SKILLS_DIR}")
 
     # 2. AGENTS.md (Non-destructive)
     target_agents = target_proj / "AGENTS.md"
@@ -72,7 +75,7 @@ def link_project(raw_target: Path | str = ".") -> int:
     # In Jujutsu (.jj) repositories, unignored files are auto-snapshotted into
     # commits. Register patterns in .gitignore when a .jj repo or a .gitignore
     # already exists, and in .git/info/exclude when a .git repo exists.
-    EXCLUDE_PATTERNS = [".agents/", "AGENTS.md", ".zed/"]
+    EXCLUDE_PATTERNS = [".agents/", "AGENTS.md", ".zed/", "admin/dependencies.sh"]
 
     def _register(path: Path, label: str) -> None:
         existing_lines = (
@@ -93,6 +96,26 @@ def link_project(raw_target: Path | str = ".") -> int:
 
     if (target_proj / ".git").is_dir():
         _register(target_proj / ".git" / "info" / "exclude", ".git/info/exclude")
+
+    # 4. Workstation & Platform Dependency Checker (admin/dependencies.sh)
+    if (target_proj / "admin").is_dir():
+        target_dep = target_proj / "admin" / "dependencies.sh"
+        source_dep = REPO_DIR / "admin" / "dependencies.sh"
+        if target_dep.is_symlink():
+            target_dep.unlink()
+            target_dep.symlink_to(source_dep)
+            print(f"    [+] Refreshed admin/dependencies.sh -> {source_dep}")
+        elif not target_dep.exists():
+            target_dep.symlink_to(source_dep)
+            print(f"    [+] Linked admin/dependencies.sh -> {source_dep}")
+
+    # 5. Run workstation dependency audit
+    dep_script = REPO_DIR / "admin" / "dependencies.sh"
+    if dep_script.is_file() and os.access(dep_script, os.X_OK):
+        print("    [*] Running workstation dependency audit...")
+        import subprocess
+
+        subprocess.run([str(dep_script), "--check"], check=False)
 
     print(f"[+] Project setup complete for: {target_proj}")
     return 0
@@ -130,27 +153,28 @@ def clean_project(raw_target: Path | str = ".") -> int:
     elif target_agents.exists():
         print("    [=] Kept project-native file: AGENTS.md")
 
-    # 2. Safely remove ONLY individual skills pointing to zed-standards
-    proj_skills_dir = target_proj / ".agents" / "skills"
-    if proj_skills_dir.is_dir():
-        for item in sorted(proj_skills_dir.iterdir()):
-            if item.is_symlink():
-                if _points_to_standards(item):
-                    item.unlink()
-                    print(f"    [-] Removed zed-standards skill: {item.name}")
-                else:
-                    print(
-                        f"    [=] Kept external symlink: {item.name} -> {os.readlink(item)}"
-                    )
-            elif item.exists():
-                print(f"    [=] Kept project-native skill: {item.name}")
+    # 2. Safely remove .agents/skills if it points to zed-standards
+    proj_skills = target_proj / ".agents" / "skills"
+    if proj_skills.is_symlink() and _points_to_standards(proj_skills):
+        proj_skills.unlink()
+        print("    [-] Removed zed-standards symlink: .agents/skills")
+    elif proj_skills.is_dir():
+        for item in sorted(proj_skills.iterdir()):
+            if item.is_symlink() and _points_to_standards(item):
+                item.unlink()
+                print(f"    [-] Removed zed-standards skill: {item.name}")
 
-        # Clean up empty parent directories if nothing else remains
-        try:
-            proj_skills_dir.rmdir()
-            (target_proj / ".agents").rmdir()
-        except OSError:
-            pass
+    # 3. Safely remove admin/dependencies.sh if it points to zed-standards
+    target_dep = target_proj / "admin" / "dependencies.sh"
+    if target_dep.is_symlink() and _points_to_standards(target_dep):
+        target_dep.unlink()
+        print("    [-] Removed zed-standards symlink: admin/dependencies.sh")
+
+    try:
+        proj_skills.rmdir()
+        (target_proj / ".agents").rmdir()
+    except OSError:
+        pass
 
     print(f"[+] Project cleanup complete for: {target_proj}")
     return 0

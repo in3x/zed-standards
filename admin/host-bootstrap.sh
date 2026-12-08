@@ -18,7 +18,7 @@ Bootstrap Modes:
                         [Audience B] Headless / Production mode: installs jj and the
                         shared platform library (~/.local/lib/dev-bootstrap).
 
-Options forwarded to jj-install.sh:
+Options forwarded to jj-install.py:
   -v, --version <TAG>   Install a specific Jujutsu version (e.g., v0.47.1).
   -f, --force           Force reinstall even if current version is up to date.
       --user            Install to ~/.local/bin (default).
@@ -61,8 +61,8 @@ mkdir -p "$BIN_DIR"
 
 # 1. Install or upgrade Jujutsu (jj) to the latest release
 echo "[+] Ensuring Jujutsu (jj) is installed and up to date..."
-if [[ ! -x "$SCRIPT_DIR/jj-install.sh" ]]; then
-    echo "[-] Error: $SCRIPT_DIR/jj-install.sh not found or not executable." >&2
+if [[ ! -x "$SCRIPT_DIR/jj-install.py" ]]; then
+    echo "[-] Error: $SCRIPT_DIR/jj-install.py not found or not executable." >&2
     exit 1
 fi
 
@@ -81,7 +81,7 @@ if [[ "$has_target" == false ]]; then
 fi
 JJ_ARGS+=("${FORWARDED_ARGS[@]}")
 
-"$SCRIPT_DIR/jj-install.sh" "${JJ_ARGS[@]}"
+"$SCRIPT_DIR/jj-install.py" "${JJ_ARGS[@]}"
 
 # 2. Transparent ~/.bashrc.d Setup
 ensure_bashrc_d_loader() {

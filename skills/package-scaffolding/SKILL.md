@@ -67,6 +67,11 @@ project-root/
    - In READMEs, format all script references as inline clickable anchor links (e.g. [`admin/deploy.sh`](#admindeploysh)).
    - Always include a dedicated Command / CLI Reference section detailing options, side effects, required privileges, and examples.
 
+6. **Workstation Dependency Auditing & The Runtime vs Tooling Boundary**:
+   - **Target Runtime Artifacts** (e.g. zipapps) strictly enforce zero third-party pip dependencies and standard library purity.
+   - **Operator Workstations (WSL)** maintain first-class development and admin dependencies via [`admin/dependencies.sh`](#admindependenciessh) to avoid reinventing existing wheels (e.g. `tomlkit` for comment-preserving TOML merging, `ruff` for linting, `xorriso` for ISO generation).
+   - `admin/dependencies.sh --check` audits the workstation without side effects; `admin/dependencies.sh --install` manages user-space tools cleanly without root.
+
 ---
 
 ## 3. Packaging, Building & Validation Bundle

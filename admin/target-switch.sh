@@ -158,7 +158,7 @@ check_wsl_jj_version() {
         local latest_clean="${latest_tag#v}"
         if [[ "$current_ver" != "$latest_clean" ]]; then
             echo "[i] Note: Jujutsu update available on WSL (installed: v$current_ver, latest: $latest_tag)."
-            echo "    To upgrade: bash $REPO_ROOT/admin/jj-install.sh"
+            echo "    To upgrade: python3 $REPO_ROOT/admin/jj-install.py"
             echo ""
         fi
     fi
@@ -166,6 +166,11 @@ check_wsl_jj_version() {
 
 if [[ "$CHECK_WSL_JJ" == true ]]; then
     check_wsl_jj_version
+    if [[ -x "$SCRIPT_DIR/dependencies.sh" ]]; then
+        "$SCRIPT_DIR/dependencies.sh" --quiet || {
+            echo "[!] Notice: Workstation dependencies need attention. Run: $SCRIPT_DIR/dependencies.sh --install" >&2
+        }
+    fi
 fi
 
 # ------------------------------------------------------------------------------
@@ -274,8 +279,8 @@ REMOTE_JJ="$(resolve_remote_jj)"
 
 if [[ -z "$REMOTE_JJ" ]]; then
     echo "[!] Jujutsu is missing on $SSH_TARGET."
-    echo "    Streaming $REPO_ROOT/admin/jj-install.sh to $SSH_TARGET..."
-    cat "$REPO_ROOT/admin/jj-install.sh" | ssh "$SSH_TARGET" "bash -s -- --user"
+    echo "    Streaming $REPO_ROOT/admin/jj-install.py to $SSH_TARGET..."
+    ssh "$SSH_TARGET" "python3 -s -- --user" < "$REPO_ROOT/admin/jj-install.py"
     REMOTE_JJ="$(resolve_remote_jj)"
     if [[ -z "$REMOTE_JJ" ]]; then
         echo "[-] Error: Failed to locate Jujutsu binary on $SSH_TARGET after installation." >&2

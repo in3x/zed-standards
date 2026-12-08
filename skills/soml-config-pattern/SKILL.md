@@ -118,6 +118,7 @@ When working with SOML in Python, use the `soml` package (or conformance-tested 
 from pathlib import Path
 import soml
 
+
 def validate_soml(path: Path) -> bool:
     try:
         content = path.read_text(encoding="utf-8")

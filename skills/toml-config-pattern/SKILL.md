@@ -39,10 +39,13 @@ project-root/
   from pathlib import Path
   import tomlkit
 
+
   def update_site_toml(template_path: Path, site_config_path: Path) -> None:
       if not site_config_path.exists():
           site_config_path.parent.mkdir(parents=True, exist_ok=True)
-          site_config_path.write_text(template_path.read_text(encoding="utf-8"), encoding="utf-8")
+          site_config_path.write_text(
+              template_path.read_text(encoding="utf-8"), encoding="utf-8"
+          )
           print(f"[+] Initialized {site_config_path}")
           return
 
