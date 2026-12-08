@@ -99,6 +99,18 @@
 - **Entry Format & Rules**:
   1. **Dated Entries**: Every logged issue must be clearly marked with its creation date (`YYYY-MM-DD`).
   2. **Context & Triggers**: Describe the problem, why it is deferred (e.g. backward-compatibility transition window), and the trigger or criteria for resolving or deleting it.
+- **Triggers & Intent Handling**:
+  - **Explicit Command**: When instructed with **`"problem for future me: <details>"`** or **`"defer to future me: <details>"`**, immediately append the dated entry to `PROBLEMS-FOR-FUTURE-ME.md`.
+  - **Thinking Out Loud / Ambiguous Intent**: If the operator is thinking out loud, pondering deferral, or weighing alternatives without a direct command, **do not log it silently**. Ask: *"Would you like me to log that in `PROBLEMS-FOR-FUTURE-ME.md`?"*
+
+## Anti-Pattern Documentation (`docs/anti-patterns.md`)
+- Maintain a dedicated document named `docs/anti-patterns.md` alongside design and architecture specs to record rejected patterns, architectural traps, and false assumptions.
+- **Format**: Each anti-pattern must document: **The Anti-Pattern**, **Why It Fails / Root Cause**, and **The Approved Pattern / Alternative**.
+- **Triggers & Confirmation Workflow**:
+  - **Explicit Declaration**: When instructed with **`"Anti-pattern: <description>"`**, synthesize and record the entry directly.
+  - **Conversational Declaration ("That is an anti-pattern")**: If the operator declares *"That is an anti-pattern"* or *"This is an anti-pattern"* without providing full details:
+    1. Infer the anti-pattern, its failure mode, and the approved alternative from the preceding conversation.
+    2. **Present the draft entry to the operator and ask for confirmation before saving it to `docs/anti-patterns.md`**.
 
 ## Domain Standards & Specialized Skill Index
 Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:

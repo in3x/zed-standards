@@ -27,6 +27,7 @@ zed-standards/
 │   └── site-profile.py        # Universal Stage 1 site profile manager & INI merge engine
 ├── docs/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
+│   ├── anti-patterns.md               # Catalog of rejected patterns, traps, and approved alternatives
 │   └── remote-development-workflow.md # Peer Jujutsu sync & direct SSH deployment workflow
 ├── skills/
 │   ├── package-scaffolding/       # Standard directory layout, zipapp build bundle, root vs. user mode
