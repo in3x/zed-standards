@@ -12,7 +12,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Ensure user-local bin directory is in PATH for tool discovery
 USER_BIN="${HOME}/.local/bin"
+if [[ -d "$USER_BIN" ]]; then
+    export PATH="$USER_BIN:$PATH"
+fi
+
 PY_USER_SITE="$(python3 -m site --user-site 2>/dev/null || echo "${HOME}/.local/lib/python3/site-packages")"
 
 show_help() {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,14 @@ REPO_DIR = Path(__file__).resolve().parent
 SKILLS_DIR = REPO_DIR / "skills"
 LIB_DIR = REPO_DIR / "lib"
 SOURCE_AGENTS = REPO_DIR / "AGENTS.md"
+
+
+def is_in_virtualenv() -> bool:
+    """Check if Python is running in a virtual environment."""
+    return (
+        hasattr(sys, "real_prefix") 
+        or (hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix)
+    )
 
 
 def link_project(raw_target: Path | str = ".") -> int:
@@ -187,6 +196,77 @@ def clean_project(raw_target: Path | str = ".") -> int:
     return 0
 
 
+def install_python_package_if_needed() -> int:
+    """
+    Install Python packages in user-local space if not in a virtual environment.
+    Checks for ensurepip availability and installs packages using pip with --user flag.
+    """
+    # Check if we're in a virtual environment
+    if is_in_virtualenv():
+        print("    [=] Skipping Python package installation: running in virtual environment")
+        return 0
+    
+    # Check if ensurepip is available
+    try:
+        import ensurepip
+        has_ensurepip = True
+    except ImportError:
+        has_ensurepip = False
+    
+    if not has_ensurepip:
+        print("    [=] Skipping Python package installation: ensurepip not available")
+        return 0
+    
+    # Check if pip is available
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        print("    [=] Skipping Python package installation: pip not available")
+        return 0
+    
+    # Install site-profile.py as a user-local package if it's not already installed
+    package_name = "zed-site-profile"
+    try:
+        # Check if package is already installed
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "show", package_name],
+            capture_output=True,
+            text=True,
+        )
+        if package_name in result.stdout:
+            print(f"    [=] Python package '{package_name}' already installed in user space")
+            return 0
+    except Exception:
+        pass
+    
+    # Install the package in user-local space
+    print(f"    [*] Installing Python package '{package_name}' in user-local space...")
+    try:
+        # Install from the lib directory where site-profile.py resides
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--user",
+                "-e",
+                str(LIB_DIR),
+            ],
+            check=True,
+        )
+        print(f"    [+] Successfully installed '{package_name}' in user-local space")
+        return 0
+    except subprocess.CalledProcessError as e:
+        print(f"    [!] Failed to install Python package: {e}", file=sys.stderr)
+        return 1
+
+
 def link_lib_only() -> int:
     user_lib_dir = Path.home() / ".local" / "lib"
     user_lib_dir.mkdir(parents=True, exist_ok=True)
@@ -207,6 +287,10 @@ def link_lib_only() -> int:
     for mod in sorted(LIB_DIR.glob("lib-*.sh")):
         print(f"      - {mod.name}")
     print(f"[+] Platform library ready at: {target_symlink}")
+    
+    # Install Python packages in user-local space if needed
+    install_python_package_if_needed()
+    
     return 0
 
 
@@ -262,7 +346,10 @@ def link_global() -> int:
     # 3. Shared Library (~/.local/lib/dev-bootstrap)
     link_lib_only()
 
-    # 4. CLI Utilities (~/.local/bin/target-switch)
+    # 4. Install Python packages in user-local space
+    install_python_package_if_needed()
+
+    # 5. CLI Utilities (~/.local/bin/target-switch)
     target_switch_src = REPO_DIR / "admin" / "target-switch.sh"
     if target_switch_src.is_file():
         user_bin_dir = Path.home() / ".local" / "bin"
@@ -310,6 +397,7 @@ Profiles & Examples:
   %(prog)s --project ~/Projects/my-app # [Audience A] Link into specific workspace
   %(prog)s --all                       # [Audience A] Full host install (skills + AGENTS.md + library)
   %(prog)s --lib-only                  # [Audience B] Headless server install (library only)
+  %(prog)s --python                    # Install Python packages in user-local space
   %(prog)s --clean ~/Projects/my-app   # Safely unlink standards from a workspace
         """,
     )
@@ -341,6 +429,12 @@ Profiles & Examples:
         help="Install ONLY the shared platform library (~/.local/lib/dev-bootstrap) for headless servers or CI/CD.",
     )
     group.add_argument(
+        "--python",
+        dest="python_install",
+        action="store_true",
+        help="Install Python packages in user-local space (checks ensurepip, installs with --user flag).",
+    )
+    group.add_argument(
         "-c",
         "--clean",
         "--unlink",
@@ -361,7 +455,9 @@ Profiles & Examples:
     args = parser.parse_args()
 
     # Route based on flags
-    if args.project is not None:
+    if args.python_install:
+        return install_python_package_if_needed()
+    elif args.project is not None:
         return link_project(args.project)
     elif args.clean is not None:
         return clean_project(args.clean)
