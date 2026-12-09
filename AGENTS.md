@@ -75,7 +75,8 @@
 - **Project-Specific Committed Skills**: If a repository defines domain skills committed to version control, they reside in `skills/<skill-name>/SKILL.md`. Always check both `.agents/skills/` and local `skills/` when seeking domain instructions.
 
 ## Trigger & Invariant Stubs
-- **Jujutsu (`jj`)**: Use `jj` rather than `git`, always pass `--no-pager`, and never run `jj` over SSH. On `"mark it"`, `"record it"`, `"ship it"`, `"land it"`, or `"bookmark and push"`, load [`jj-workflow`](.agents/skills/jj-workflow/SKILL.md).
+- **Jujutsu (`jj`)**: Use `jj` rather than `git`, always pass `--no-pager`, and never run `jj` over SSH. On `"mark it"`, `"record it"`, `"ship it"`, `"land it"`, `"bookmark and push"`, `"sync it"`, or `"pull it"`, load [`jj-workflow`](.agents/skills/jj-workflow/SKILL.md).
+
 - **Python Linting**: Run `/home/eric/.local/bin/ruff` (never bare `ruff`); load [`ruff-linting`](.agents/skills/ruff-linting/SKILL.md) for check/format runs.
 - **Tracking Logs**: On `"queue standard: <details>"`, `"sync queue: <details>"`, `"drain the queue"`, `"sync standards"`, `"problem for future me: <details>"`, `"defer to future me: <details>"`, `"Anti-pattern: <description>"`, or `"That is an anti-pattern"`, load [`repo-logs`](.agents/skills/repo-logs/SKILL.md). Do not silently log ambiguous deferrals.
 
