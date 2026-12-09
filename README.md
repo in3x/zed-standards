@@ -90,18 +90,18 @@ Because the Windows Zed client does not read global paths on the remote Linux ho
 ---
 
 ### Level 3: Three-Tier Hybrid Target Echo (Windows → WSL → Remote Target)
-*Code on Dev Host (Window 1), Test & Debug on Target Node, e.g. RHEL or Hypervisor (Window 2).*
+*Code on Dev Host (e.g. Windows), Test & Debug on Target system, e.g. linux vm or physical server*
 
-When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and debugging on a separate Target Node (e.g. Red Hat with SELinux, TrueNAS, or XCP-ng):
+When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and debugging on a separate Target Node (e.g. Red Hat, or VM on TrueNAS, or XCP-ng):
 
 ```text
 [ Windows Client (Desktop GUI) ]
-       ├── Window 1 (SSH / WSL to Dev Host, e.g. Ubuntu)  -> Code authoring & jj VCS
-       └── Window 2 (SSH to Target Node, e.g. RHEL/appliance) -> Service inspection & daemon debugging
+       ├── SSH / WSL to Dev Host, e.g. Ubuntu  -> Code authoring & jj VCS
+       └── SSH to Target Node, e.g. linux appliance -> Service inspection & daemon debugging
                     │
    Sync from Dev Host to Target Node (sub-second over LAN/SSH, ZERO GitHub round-tripping)
                     ▼
-[ Target Node (e.g. RHEL / Appliance) ]
+[ Target Node (e.g. Appliance) ]
    • Platform Library: Provisioned via rsync + headless bootstrap
    • Target Workspace: Synchronized from Dev Host via rsync (or jj peer remote)
 ```
@@ -126,8 +126,8 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
    ```
 
 3. **Execution & The "Changes in WSL" Rule**:
-   - **Window 1 (Dev Host, e.g. Ubuntu/WSL)**: The single source of truth. All code authoring, configuration adjustments, and version control (`jj`) happen exclusively here.
-   - **Window 2 (Target Node, e.g. RHEL)**: Used strictly for runtime validation: running deployment scripts (`sudo ./admin/<pkg>-deploy.sh`), monitoring logs (`journalctl -u my-daemon -f`), and inspecting SELinux denials (`ausearch -m avc -ts recent`).
+   - **Dev Host, e.g. Ubuntu/WSL**: The single source of truth. All code authoring, configuration adjustments, and version control (`jj`) happen exclusively here.
+   - **Target Node, e.g. almost any linux**: Used strictly for runtime validation: running deployment scripts (`sudo ./admin/<pkg>-deploy.sh`), monitoring logs (`journalctl -u my-daemon -f`), and running tests).
    - **Feedback Loop**: When a test fails or a policy needs adjusting on the target node, make all edits on the Dev Host (WSL), re-sync to the target node, and re-test. Never leave ad-hoc, untracked changes on the target node.
 
 4. **Switching Between Multiple Test Target Hosts ([`admin/target-switch.sh`](#admintarget-switchsh))**:

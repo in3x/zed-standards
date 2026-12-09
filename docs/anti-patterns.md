@@ -52,3 +52,11 @@ This document logs rejected patterns, architectural traps, and false assumptions
 - **The Anti-Pattern:** Deploying cloud-kernel builds (like Debian's `debian-12-genericcloud-amd64`) onto local KVM or TrueNAS SCALE virtual machines.
 - **Why It Fails:** Cloud kernels strip out physical PC hardware drivers (specifically AHCI/SATA storage controllers) to optimize for AWS EC2 and Azure. On hypervisors that attach NoCloud ISOs via virtual SATA CD-ROMs (`sata0`), the kernel cannot see the drive, and Cloud-Init never mounts `cidata.iso`, dropping the machine into an unconfigured state.
 - **Approved Alternative:** Use the standard Debian `generic` kernel (`debian-12-generic-amd64.raw`), which includes the full driver tree.
+
+---
+
+### 7. Routine VCS, Linting & Repo Syncs Inside Long Design Threads
+
+* **The Anti-Pattern:** Keeping a single high-cost reasoning thread (e.g., Gemini 3.8 Flash) alive across dozens of turns to execute routine `jj` snapshots, `ruff` formatting passes, small refactors, and `zed-standards` updates after the core logic is already written.
+* **Why It Fails / Root Cause:** Agent loops re-send the entire accumulated conversation history on every tool call (`read_file`, `edit_file`, `jj status`). By turn 25–30, simple janitorial commands cost 10x–15x more in input tokens, and accumulated context noise degrades CLI accuracy on straightforward `jj` operations.
+* **The Approved Pattern / Alternative:** Capture mid-feature cleanups and rule improvements as one-line imperative bullets in `STANDARDS-QUEUE.md` (`queue standard: <details>`), finish the core logic in the design thread, then open a **fresh thread** on a fast, low-cost CLI model (Mistral Small 4) to drain the queue, run `ruff`, and execute `mark it` / `ship it`.

@@ -5,3 +5,5 @@ __pycache__/
 # repo itself. zed-standards is the authoritative source for AGENTS.md and
 # skills/; the symlinks must never be committed.
 /.agents/
+
+STANDARDS-QUEUE.md

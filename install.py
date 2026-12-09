@@ -75,7 +75,14 @@ def link_project(raw_target: Path | str = ".") -> int:
     # In Jujutsu (.jj) repositories, unignored files are auto-snapshotted into
     # commits. Register patterns in .gitignore when a .jj repo or a .gitignore
     # already exists, and in .git/info/exclude when a .git repo exists.
-    EXCLUDE_PATTERNS = [".agents/", "AGENTS.md", ".zed/", "admin/dependencies.sh"]
+
+    EXCLUDE_PATTERNS = [
+        ".agents/",
+        "AGENTS.md",
+        ".zed/",
+        "admin/dependencies.sh",
+        "STANDARDS-QUEUE.md",
+    ]
 
     def _register(path: Path, label: str) -> None:
         existing_lines = (
