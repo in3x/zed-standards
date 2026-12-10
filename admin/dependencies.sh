@@ -29,7 +29,7 @@ Audits and manages workstation dependencies for development and administration.
 Options:
   -c, --check           [Default] Audit dependencies and report versions without making changes.
                         Exits 0 if all satisfied, 1 if any missing.
-  -i, --install         Automatically install or update user-mode dependencies (jj, tomlkit, ruff).
+  -i, --install         Automatically install or update user-mode dependencies (pipx, jj, tomlkit, ruff).
   -u, --update          Alias for --install (ensures latest versions of user-mode packages).
   -q, --quiet           Quiet mode: only output errors or missing requirements.
   -h, --help            Show this help message.
@@ -141,6 +141,19 @@ else
     ALL_SATISFIED=false
 fi
 
+# pipx (Python application isolation tool)
+if command -v pipx >/dev/null 2>&1; then
+    pipx_ver=$(pipx --version | awk '{print $2}')
+    log_item "Tool" "pipx" "OK" "v$pipx_ver"
+elif command -v pipx ensurepath >/dev/null 2>&1; then
+    pipx_ver=$(pipx --version 2>/dev/null | awk '{print $2}' || echo "installed")
+    log_item "Tool" "pipx" "OK" "v$pipx_ver"
+else
+    log_item "Tool" "pipx" "MISSING" "Recommended for isolated Python app installation"
+    MISSING_USER+=("pipx")
+    ALL_SATISFIED=false
+fi
+
 # ------------------------------------------------------------------------------
 # 2. User Development Tools (~/.local/bin)
 # ------------------------------------------------------------------------------
@@ -197,6 +210,28 @@ if [[ "$MODE" == "install" ]]; then
     # Install or update user-mode components
     log_info "[+] Installing / updating user-mode components..."
     mkdir -p "$USER_BIN" "$PY_USER_SITE"
+
+    # Install pipx (system package for isolated Python app installation)
+    if [[ " ${MISSING_USER[*]} " =~ " pipx " ]] || [[ "$MODE" == "install" ]]; then
+        if ! command -v pipx >/dev/null 2>&1; then
+            log_info "[+] Installing pipx via apt (recommended for isolated Python app installation)..."
+            if command -v apt >/dev/null 2>&1; then
+                sudo apt update >/dev/null 2>&1 || true
+                sudo apt install -y pipx >/dev/null 2>&1 || true
+                if command -v pipx >/dev/null 2>&1; then
+                    pipx ensurepath >/dev/null 2>&1 || true
+                    log_info "[+] pipx successfully installed via apt."
+                else
+                    log_info "[!] Failed to install pipx via apt. Try: sudo apt install pipx"
+                fi
+            else
+                log_info "[!] apt not available. Cannot install pipx via package manager."
+            fi
+        else
+            log_info "[=] pipx already installed, ensuring PATH is set..."
+            pipx ensurepath >/dev/null 2>&1 || true
+        fi
+    fi
 
     # Install jj via jj-install.py if available
     if [[ " ${MISSING_USER[*]} " =~ " jj " ]] || [[ "$MODE" == "install" ]]; then
