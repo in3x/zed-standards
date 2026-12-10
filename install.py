@@ -7,6 +7,7 @@ Manages project workspace links, global configuration, and the shared dev-bootst
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -21,9 +22,8 @@ SOURCE_AGENTS = REPO_DIR / "AGENTS.md"
 
 def is_in_virtualenv() -> bool:
     """Check if Python is running in a virtual environment."""
-    return (
-        hasattr(sys, "real_prefix") 
-        or (hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix)
+    return hasattr(sys, "real_prefix") or (
+        hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix
     )
 
 
@@ -203,47 +203,48 @@ def install_python_package_if_needed() -> int:
     """
     # Check if we're in a virtual environment
     if is_in_virtualenv():
-        print("    [=] Skipping Python package installation: running in virtual environment")
+        print(
+            "    [=] Skipping Python package installation: running in virtual environment"
+        )
         return 0
-    
+
     # Check if ensurepip is available
-    try:
-        import ensurepip
-        has_ensurepip = True
-    except ImportError:
-        has_ensurepip = False
-    
+    has_ensurepip = importlib.util.find_spec("ensurepip") is not None
+
     if not has_ensurepip:
         print("    [=] Skipping Python package installation: ensurepip not available")
         return 0
-    
+
     # Check if pip is available
     try:
         subprocess.run(
             [sys.executable, "-m", "pip", "--version"],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
         )
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except FileNotFoundError:
         print("    [=] Skipping Python package installation: pip not available")
         return 0
-    
+
     # Install site-profile.py as a user-local package if it's not already installed
     package_name = "zed-site-profile"
     try:
         # Check if package is already installed
         result = subprocess.run(
             [sys.executable, "-m", "pip", "show", package_name],
+            check=False,
             capture_output=True,
             text=True,
         )
         if package_name in result.stdout:
-            print(f"    [=] Python package '{package_name}' already installed in user space")
+            print(
+                f"    [=] Python package '{package_name}' already installed in user space"
+            )
             return 0
-    except Exception:
-        pass
-    
+    except subprocess.CalledProcessError as e:
+        print(f"    [!] Failed to check if package is installed: {e}", file=sys.stderr)
+
     # Install the package in user-local space
     print(f"    [*] Installing Python package '{package_name}' in user-local space...")
     try:
@@ -258,7 +259,7 @@ def install_python_package_if_needed() -> int:
                 "-e",
                 str(LIB_DIR),
             ],
-            check=True,
+            check=False,
         )
         print(f"    [+] Successfully installed '{package_name}' in user-local space")
         return 0
@@ -287,10 +288,10 @@ def link_lib_only() -> int:
     for mod in sorted(LIB_DIR.glob("lib-*.sh")):
         print(f"      - {mod.name}")
     print(f"[+] Platform library ready at: {target_symlink}")
-    
+
     # Install Python packages in user-local space if needed
     install_python_package_if_needed()
-    
+
     return 0
 
 
