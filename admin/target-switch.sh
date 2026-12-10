@@ -25,7 +25,7 @@ Options:
   -c, --current, --show Display the currently active target and exit.
   -p, --project <PATH>  Path to the local project repository (default: current directory).
   -b, --bookmark <NAME> Tracking bookmark to push/sync (default: main).
-  -r, --remote-dir <DIR> Custom remote base directory (default: ~/Projects/<pkg>).
+  -r, --remote-dir <DIR> Custom remote base directory (override automatic detection).
   --no-nag              Skip checking for Jujutsu updates on WSL.
   -h, --help            Show this help message.
 
@@ -251,10 +251,23 @@ fi
 
 if [[ -n "$CUSTOM_REMOTE_DIR" ]]; then
     REMOTE_PATH="$CUSTOM_REMOTE_DIR"
-else
+elif [[ "$PROJECT_ROOT" == "$HOME/Projects"/* ]]; then
+    # Traditional Projects/<project-name> structure
     REMOTE_HOME=$(ssh "$SSH_TARGET" 'echo "$HOME"' 2>/dev/null || true)
     REMOTE_HOME="${REMOTE_HOME:-~}"
     REMOTE_PATH="${REMOTE_HOME}/Projects/${PROJECT_NAME}"
+elif [[ "$PROJECT_ROOT" == "$HOME/Clients"/* ]]; then
+    # New Clients/<client-name>/<project-name> structure
+    REMOTE_HOME=$(ssh "$SSH_TARGET" 'echo "$HOME"' 2>/dev/null || true)
+    REMOTE_HOME="${REMOTE_HOME:-~}"
+    # Extract client-name/project-name from PROJECT_ROOT
+    REL_PATH="${PROJECT_ROOT#$HOME/Clients/}"
+    REMOTE_PATH="${REMOTE_HOME}/Clients/${REL_PATH}"
+else
+    echo "[-] Error: Current directory is not in ~/Projects/ or ~/Clients/ hierarchy." >&2
+    echo "    Please specify the remote target path explicitly using the -r flag:" >&2
+    echo "      $(basename "$0") -r ~/path/to/remote <target-host>" >&2
+    exit 1
 fi
 
 # ------------------------------------------------------------------------------
