@@ -211,6 +211,26 @@ if [[ "$MODE" == "install" ]]; then
     log_info "[+] Installing / updating user-mode components..."
     mkdir -p "$USER_BIN" "$PY_USER_SITE"
 
+    # Install system dependencies (xorriso, etc.)
+    if [[ " ${MISSING_SYSTEM[*]} " =~ " xorriso " ]] || [[ "$MODE" == "install" ]]; then
+        if ! command -v xorriso >/dev/null 2>&1; then
+            log_info "[+] Installing xorriso via apt (required for cidata.iso building)..."
+            if command -v apt >/dev/null 2>&1; then
+                sudo apt update >/dev/null 2>&1 || true
+                sudo apt install -y xorriso >/dev/null 2>&1 || true
+                if command -v xorriso >/dev/null 2>&1; then
+                    log_info "[+] xorriso successfully installed via apt."
+                else
+                    log_info "[!] Failed to install xorriso via apt. Try: sudo apt install xorriso"
+                fi
+            else
+                log_info "[!] apt not available. Cannot install xorriso via package manager."
+            fi
+        else
+            log_info "[=] xorriso already installed."
+        fi
+    fi
+
     # Install pipx (system package for isolated Python app installation)
     if [[ " ${MISSING_USER[*]} " =~ " pipx " ]] || [[ "$MODE" == "install" ]]; then
         if ! command -v pipx >/dev/null 2>&1; then
