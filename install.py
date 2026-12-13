@@ -7,16 +7,16 @@ Manages project workspace links, global configuration, and the shared dev-bootst
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
 SKILLS_DIR = REPO_DIR / "skills"
 LIB_DIR = REPO_DIR / "lib"
+SH_LIB_DIR = LIB_DIR / "sh"
+PY_LIB_DIR = LIB_DIR / "python"
 SOURCE_AGENTS = REPO_DIR / "AGENTS.md"
 
 
@@ -196,78 +196,6 @@ def clean_project(raw_target: Path | str = ".") -> int:
     return 0
 
 
-def install_python_package_if_needed() -> int:
-    """
-    Install Python packages in user-local space if not in a virtual environment.
-    Checks for ensurepip availability and installs packages using pip with --user flag.
-    """
-    # Check if we're in a virtual environment
-    if is_in_virtualenv():
-        print(
-            "    [=] Skipping Python package installation: running in virtual environment"
-        )
-        return 0
-
-    # Check if ensurepip is available
-    has_ensurepip = importlib.util.find_spec("ensurepip") is not None
-
-    if not has_ensurepip:
-        print("    [=] Skipping Python package installation: ensurepip not available")
-        return 0
-
-    # Check if pip is available
-    try:
-        subprocess.run(
-            [sys.executable, "-m", "pip", "--version"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError:
-        print("    [=] Skipping Python package installation: pip not available")
-        return 0
-
-    # Install site-profile.py as a user-local package if it's not already installed
-    package_name = "zed-site-profile"
-    try:
-        # Check if package is already installed
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "show", package_name],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if package_name in result.stdout:
-            print(
-                f"    [=] Python package '{package_name}' already installed in user space"
-            )
-            return 0
-    except subprocess.CalledProcessError as e:
-        print(f"    [!] Failed to check if package is installed: {e}", file=sys.stderr)
-
-    # Install the package in user-local space
-    print(f"    [*] Installing Python package '{package_name}' in user-local space...")
-    try:
-        # Install from the lib directory where site-profile.py resides
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--user",
-                "-e",
-                str(LIB_DIR),
-            ],
-            check=False,
-        )
-        print(f"    [+] Successfully installed '{package_name}' in user-local space")
-        return 0
-    except subprocess.CalledProcessError as e:
-        print(f"    [!] Failed to install Python package: {e}", file=sys.stderr)
-        return 1
-
-
 def link_lib_only() -> int:
     user_lib_dir = Path.home() / ".local" / "lib"
     user_lib_dir.mkdir(parents=True, exist_ok=True)
@@ -276,22 +204,61 @@ def link_lib_only() -> int:
     print(
         "[+] Installing dev-bootstrap shared platform library (Audience B / Headless)..."
     )
+
+    # 1. Shell Library Link (~/.local/lib/dev-bootstrap -> zed-standards/lib/sh)
     if target_symlink.is_symlink() or target_symlink.exists():
         if target_symlink.is_symlink() or target_symlink.is_file():
             target_symlink.unlink()
         else:
             shutil.rmtree(target_symlink)
 
-    target_symlink.symlink_to(LIB_DIR, target_is_directory=True)
-    print(f"    [+] Linked: {target_symlink} -> {LIB_DIR}")
-    print("    Available modules:")
-    for mod in sorted(LIB_DIR.glob("lib-*.sh")):
+    target_symlink.symlink_to(SH_LIB_DIR, target_is_directory=True)
+    print(f"    [+] Linked Bash library: {target_symlink} -> {SH_LIB_DIR}")
+    print("    Available Bash modules:")
+    for mod in sorted(SH_LIB_DIR.glob("lib-*.sh")):
         print(f"      - {mod.name}")
-    print(f"[+] Platform library ready at: {target_symlink}")
 
-    # Install Python packages in user-local space if needed
-    install_python_package_if_needed()
+    # Clean up any legacy dev_bootstrap symlink
+    legacy_py_symlink = user_lib_dir / "dev_bootstrap"
+    if legacy_py_symlink.is_symlink():
+        legacy_py_symlink.unlink()
 
+    # 2. Python Package Registration via user site-packages .pth file
+    try:
+        import site
+
+        user_site = Path(site.getusersitepackages())
+        user_site.mkdir(parents=True, exist_ok=True)
+        pth_file = user_site / "dev_bootstrap.pth"
+        pth_content = f"{PY_LIB_DIR}\n"
+        pth_file.write_text(pth_content, encoding="utf-8")
+        print(
+            f"    [+] Registered Python package path (.pth): {pth_file} -> {PY_LIB_DIR}"
+        )
+    except (OSError, AttributeError, RuntimeError) as exc:
+        print(f"    [!] Notice: could not register user site .pth file: {exc}")
+
+    # 3. Link user CLI utilities into ~/.local/bin
+    user_bin = Path.home() / ".local" / "bin"
+    user_bin.mkdir(parents=True, exist_ok=True)
+
+    diceware_cli = user_bin / "diceware"
+    diceware_src = PY_LIB_DIR / "dev_bootstrap" / "secret.py"
+    if diceware_src.is_file():
+        if diceware_cli.is_symlink() or diceware_cli.exists():
+            diceware_cli.unlink()
+        diceware_cli.symlink_to(diceware_src)
+        print(f"    [+] Linked CLI: {diceware_cli} -> {diceware_src}")
+
+    site_profile_cli = user_bin / "site-profile"
+    site_profile_src = PY_LIB_DIR / "dev_bootstrap" / "site_profile.py"
+    if site_profile_src.is_file():
+        if site_profile_cli.is_symlink() or site_profile_cli.exists():
+            site_profile_cli.unlink()
+        site_profile_cli.symlink_to(site_profile_src)
+        print(f"    [+] Linked CLI: {site_profile_cli} -> {site_profile_src}")
+
+    print("[+] Platform library and Python package ready.")
     return 0
 
 
@@ -344,13 +311,10 @@ def link_global() -> int:
                 dest_skill.symlink_to(skill, target_is_directory=True)
                 print(f"    [+] Linked skill: {dest_skill} -> {skill}")
 
-    # 3. Shared Library (~/.local/lib/dev-bootstrap)
+    # 3. Shared Library (~/.local/lib/dev-bootstrap) and Python package
     link_lib_only()
 
-    # 4. Install Python packages in user-local space
-    install_python_package_if_needed()
-
-    # 5. CLI Utilities (~/.local/bin/target-switch)
+    # 4. CLI Utilities (~/.local/bin/target-switch)
     target_switch_src = REPO_DIR / "admin" / "target-switch.sh"
     if target_switch_src.is_file():
         user_bin_dir = Path.home() / ".local" / "bin"
@@ -457,7 +421,7 @@ Profiles & Examples:
 
     # Route based on flags
     if args.python_install:
-        return install_python_package_if_needed()
+        return link_lib_only()
     elif args.project is not None:
         return link_project(args.project)
     elif args.clean is not None:

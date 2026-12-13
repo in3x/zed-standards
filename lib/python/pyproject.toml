@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dev-bootstrap"
+version = "0.2.0"
+description = "Zed Standards & Developer Platform Library"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Eric", email = "eric@in3x.io" }]
+
+[project.scripts]
+diceware = "dev_bootstrap.secret:main"
+site-profile = "dev_bootstrap.site_profile:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["dev_bootstrap*"]
+
+[tool.setuptools.package-data]
+dev_bootstrap = ["wordlists/*.txt"]

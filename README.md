@@ -300,15 +300,21 @@ zed-standards/
 ├── to-be-deleted/             # Legacy shell scripts staged for retirement
 │   ├── install.sh
 │   └── jj-install.sh
-├── lib/                       # Shared platform library (symlinked to ~/.local/lib/dev-bootstrap)
-│   ├── lib-common.sh          # Loader for all platform primitives
-│   ├── lib-platform.sh        # OS & CPU architecture detection (amd64, arm64, musl targets)
-│   ├── lib-site.sh            # Deterministic site resolution (CLI argument or interactive menu)
-│   ├── lib-deploy.sh          # Safe interactive file deployment (diff inspection, chmod/chown)
-│   ├── lib-secret.sh          # Diceware passphrase generator & proof-of-capture ceremony
-│   ├── lib-cidata.sh          # NoCloud Cloud-Init ISO generation helper
-│   ├── lib-telemetry.sh       # Healthchecks.io & NTFY push telemetry helpers
-│   └── site-profile.py        # Universal Stage 1 site profile manager & INI merge engine
+├── lib/                       # Shared platform libraries
+│   ├── sh/                    # Pure Bash library (symlinked to ~/.local/lib/dev-bootstrap)
+│   │   ├── lib-common.sh      # Loader for all platform primitives
+│   │   ├── lib-platform.sh    # OS & CPU architecture detection (amd64, arm64, musl targets)
+│   │   ├── lib-site.sh        # Deterministic site resolution (CLI argument or interactive menu)
+│   │   ├── lib-deploy.sh      # Safe interactive file deployment (diff inspection, chmod/chown)
+│   │   ├── lib-secret.sh      # Shell wrapper around diceware CLI & proof-of-capture ceremony
+│   │   ├── lib-cidata.sh      # NoCloud Cloud-Init ISO generation helper
+│   │   └── lib-telemetry.sh   # Healthchecks.io & NTFY push telemetry helpers
+│   └── python/                # Pure Python package (PEP 621, registered via .pth file)
+│       ├── pyproject.toml
+│       └── dev_bootstrap/
+│           ├── secret.py      # Diceware passphrase generator & proof-of-capture ceremony
+│           ├── site_profile.py# Universal Stage 1 site profile manager & INI merge engine
+│           └── wordlists/     # Canonical EFF large wordlist (7,776 words)
 ├── docs/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
 │   ├── anti-patterns.md               # Catalog of rejected patterns, traps, and approved alternatives

@@ -110,15 +110,20 @@ To minimize startup friction on a newly cloned target Linux machine (whether it 
 To eliminate boilerplate duplication across administrative and operational scripts in multiple repositories, `zed-standards` provides a centralized procedural library:
 
 ```text
-~/.local/lib/dev-bootstrap/ -> ~/Projects/zed-standards/lib/
+~/.local/lib/dev-bootstrap/ -> ~/Projects/zed-standards/lib/sh/
 ├── lib-common.sh              # Single-line include loader for all modules
 ├── lib-platform.sh            # OS (linux/darwin) and CPU architecture (amd64, arm64, musl) detection
 ├── lib-site.sh                # Deterministic site selection (CLI $1 with interactive menu fallback)
 ├── lib-deploy.sh              # Safe file placement with change detection, diff prompts, and permissions
-├── lib-secret.sh              # Diceware passphrase generator & proof-of-capture ceremony
+├── lib-secret.sh              # Shell wrapper around diceware CLI & proof-of-capture ceremony
 ├── lib-cidata.sh              # NoCloud Cloud-Init ISO generation helper
-├── lib-telemetry.sh           # Healthchecks.io & NTFY push notification alerting helpers
-└── site-profile.py            # Universal Stage 1 site profile manager & INI merge engine
+└── lib-telemetry.sh           # Healthchecks.io & NTFY push notification alerting helpers
+
+~/.local/lib/python3.x/site-packages/dev_bootstrap.pth -> ~/Projects/zed-standards/lib/python/
+└── dev_bootstrap/             # PEP 621 Python package (importable everywhere)
+    ├── secret.py              # Diceware passphrase generator & proof-of-capture ceremony
+    ├── site_profile.py        # Universal Stage 1 site profile manager & INI merge engine
+    └── wordlists/             # Canonical EFF large wordlist
 ```
 
 ### Usage in Other Repositories

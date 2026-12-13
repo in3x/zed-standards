@@ -168,8 +168,19 @@ link_dev_bootstrap_lib() {
     local target_symlink="${lib_dir}/dev-bootstrap"
 
     mkdir -p "$lib_dir"
-    ln -sfn "$REPO_ROOT/lib" "$target_symlink"
-    echo "[+] Linked shared library: $target_symlink -> $REPO_ROOT/lib"
+    ln -sfn "$REPO_ROOT/lib/sh" "$target_symlink"
+    echo "[+] Linked shared Bash library: $target_symlink -> $REPO_ROOT/lib/sh"
+
+    # Register Python package path (.pth)
+    if command -v python3 &>/dev/null; then
+        local user_site
+        user_site="$(python3 -m site --user-site 2>/dev/null || true)"
+        if [[ -n "$user_site" ]]; then
+            mkdir -p "$user_site"
+            echo "$REPO_ROOT/lib/python" > "${user_site}/dev_bootstrap.pth"
+            echo "[+] Registered Python package path (.pth): ${user_site}/dev_bootstrap.pth"
+        fi
+    fi
 }
 
 link_dev_bootstrap_lib
@@ -185,6 +196,18 @@ link_target_switch_cli() {
 }
 
 link_target_switch_cli
+
+# 5. Link diceware CLI utility into ~/.local/bin
+link_diceware_cli() {
+    local diceware_src="$REPO_ROOT/lib/python/dev_bootstrap/secret.py"
+    if [[ -f "$diceware_src" ]]; then
+        mkdir -p "$BIN_DIR"
+        ln -sfn "$diceware_src" "$BIN_DIR/diceware"
+        echo "[+] Linked CLI utility: $BIN_DIR/diceware -> $diceware_src"
+    fi
+}
+
+link_diceware_cli
 
 echo ""
 echo "===================================================================="
