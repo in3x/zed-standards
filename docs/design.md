@@ -91,15 +91,15 @@ To minimize startup friction on a newly cloned target Linux machine (whether it 
 
 1. **Phase 1: Host Provisioning (`admin/host-bootstrap.sh`)**:
    - Run from the cloned `zed-standards` repository (`~/Projects/zed-standards`).
-   - Installs or upgrades Jujutsu (`jj`) to the latest release via `admin/jj-install.sh`.
+   - Installs or upgrades Jujutsu (`jj`) to the latest release via `admin/jj-install.py`.
    - Provisions modular `~/.bashrc.d/` directory and prompts before wiring the loader into `~/.bashrc`.
    - Drops `~/.bashrc.d/local-bin.bash` (PATH for `~/.local/bin`).
    - Symlinks `~/.local/lib/dev-bootstrap` to `zed-standards/lib` for shared operational helpers.
-2. **Phase 2: Project Onboarding (`install.sh --project <path>`)**:
+2. **Phase 2: Project Onboarding (`install.py --project <path>`)**:
    - Run once per cloned or initialized repository:
      ```bash
      cd ~/Projects/<app>
-     ~/Projects/zed-standards/install.sh --project .
+     ~/Projects/zed-standards/install.py --project .
      ```
    - Automatically symlinks skills, links `AGENTS.md`, and updates `.git/info/exclude`.
 
@@ -171,7 +171,7 @@ A key architectural evolution in `zed-standards` is the decoupling of **Universa
 2. **Bundling Build & Packaging with the Pattern:**
    A skill must not be merely a conceptual description; it should bundle the exact build scripts, test runners, and installer recipes required to deliver that pattern.
 3. **Automated Distribution:**
-   `install.sh` ensures that when a new capability or updated build recipe is introduced to `zed-standards/skills/`, every active repository immediately inherits it without manual synchronization.
+   `install.py` ensures that when a new capability or updated build recipe is introduced to `zed-standards/skills/`, every active repository immediately inherits it without manual synchronization.
 Because `~/.local/lib/dev-bootstrap` is a symlink to `zed-standards/lib`, improvements made to platform primitives are instantly available across all repositories on that host without running secondary deployment commands.
 
 ---
@@ -184,15 +184,15 @@ This body of work serves two distinct audiences with different requirements:
 Audience A: Developer Workstations & Interactive AI Sessions
 ┌──────────────────────────────────────────────────────────────────┐
 │ • Needs: AGENTS.md + .agents/skills/ + dev-bootstrap library     │
-│ • Installed via: ./install.sh --project <path>  OR  --all        │
-│ • Tooling: explicit ./install.sh --project CLI workflow          │
+│ • Installed via: ./install.py --project <path>  OR  --all        │
+│ • Tooling: explicit ./install.py --project CLI workflow          │
 └──────────────────────────────────────────────────────────────────┘
 
 Audience B: Headless Servers, Automation, CI/CD, & Production Nodes
 ┌──────────────────────────────────────────────────────────────────┐
 │ • Needs: dev-bootstrap library ONLY (~/.local/lib/dev-bootstrap) │
-│ • Installed via: ./install.sh --lib-only                         │
-│ • Tooling: jj-install.sh, lib-deploy, lib-site, lib-telemetry   │
+│ • Installed via: ./install.py --lib-only                         │
+│ • Tooling: jj-install.py, lib-deploy, lib-site, lib-telemetry   │
 │ • Zero AI overhead: does not install editor agent skills/prompts │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -202,7 +202,7 @@ To ensure that splitting these two concerns into separate repositories in the fu
 1. **The Declarative "Brain"** (`AGENTS.md`, `skills/`): Contains all LLM agent instructions, architectural axioms, and skill catalogs.
 2. **The Procedural "Muscle"** (`lib/`, `admin/`): Contains standalone POSIX/Bash shell scripts that execute deployments, binary installations, and hardware/OS detection.
 3. **The Installer Entry Points**:
-   - `install.sh --lib-only` provisions solely the procedural platform library.
+   - `install.py --lib-only` provisions solely the procedural platform library.
    - `admin/host-bootstrap.sh --lib-only` sets up headless production servers without editor artifacts.
 
 ---
@@ -213,13 +213,13 @@ The ecosystem accommodates three operational models:
 
 ### Topology 1: Pure Local Workstation
 Single machine running both the Zed GUI and local development (Linux / macOS).
-- **Execution**: Run `./install.sh --all` to link global configuration (`~/.config/zed/AGENTS.md`), global skills (`~/.agents/skills/`), and the shared library (`~/.local/lib/dev-bootstrap`).
+- **Execution**: Run `./install.py --all` to link global configuration (`~/.config/zed/AGENTS.md`), global skills (`~/.agents/skills/`), and the shared library (`~/.local/lib/dev-bootstrap`).
 - **Discovery**: Zed natively inspects its local configuration directory.
 
 ### Topology 2: Two-Tier Client-Remote
 Zed GUI runs on a local desktop (e.g. Windows); code authoring, terminals, and VCS run inside a remote Linux VM or WSL.
 - **Client Discovery Limitation**: The Windows Zed client cannot read global paths on the remote Linux VM (`~/.config/zed`).
-- **Solution**: Run `admin/host-bootstrap.sh` on the Dev Host to install `jj` and `dev-bootstrap`, then link standards directly into each workspace root via `install.sh --project <path>`. Zed scans `<workspace-root>/.agents/skills` and `<workspace-root>/AGENTS.md` over SSH/WSL.
+- **Solution**: Run `admin/host-bootstrap.sh` on the Dev Host to install `jj` and `dev-bootstrap`, then link standards directly into each workspace root via `install.py --project <path>`. Zed scans `<workspace-root>/.agents/skills` and `<workspace-root>/AGENTS.md` over SSH/WSL.
 
 ### Topology 3: Three-Tier Hybrid Target Echo (Cross-Distribution Development & Debugging)
 Code is authored on a general-purpose Dev Host (Tier 2, e.g. Ubuntu / WSL), but deployed, executed, and debugged on a specialized Target Node (Tier 3, e.g. Red Hat Enterprise Linux / Rocky / CentOS with SELinux enforcement).

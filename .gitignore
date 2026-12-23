@@ -1,7 +1,8 @@
 __pycache__/
 *.pyc
+.ruff_cache/
 
-# Self-referential editor links created by `install.sh --project .` inside this
+# Self-referential editor links created by `install.py --project .` inside this
 # repo itself. zed-standards is the authoritative source for AGENTS.md and
 # skills/; the symlinks must never be committed.
 /.agents/

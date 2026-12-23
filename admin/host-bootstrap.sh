@@ -66,7 +66,7 @@ if [[ ! -x "$SCRIPT_DIR/jj-install.py" ]]; then
     exit 1
 fi
 
-# Forward arguments to jj-install.sh, defaulting to --user if no target mode is specified
+# Forward arguments to jj-install.py, defaulting to --user if no target mode is specified
 JJ_ARGS=()
 has_target=false
 for arg in "${FORWARDED_ARGS[@]}"; do
@@ -221,6 +221,6 @@ else
     echo "    1. Run: source ~/.bashrc (or reopen terminal)"
     echo "    2. Clone your development repositories into ~/Projects/<app>"
     echo "    3. Link standards into any workspace:"
-    echo "       cd ~/Projects/<app> && ${REPO_ROOT}/install.sh --project ."
+    echo "       cd ~/Projects/<app> && ${REPO_ROOT}/install.py --project ."
 fi
 echo "===================================================================="

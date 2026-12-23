@@ -10,10 +10,10 @@ When using WSL as your primary development seat, remote machines serve primarily
 
 ### Treat Remote Nodes as Headless (Audience B)
 Target machines only require the shared platform scripts (`lib/`), not AI agent skills or editor axioms:
-1. **Bootstrap Headless Only**: Run `./install.sh --lib-only` on target machines. This wires `~/.local/lib/dev-bootstrap` without generating local agent skills or workspace hooks.
+1. **Bootstrap Headless Only**: Run `./install.py --lib-only` on target machines. This wires `~/.local/lib/dev-bootstrap` without generating local agent skills or workspace hooks.
 2. **Strip Personal Links with `--clean`**: On any repository checked out on a remote machine, run:
    ```bash
-   ~/Projects/zed-standards/install.sh --clean <path-to-repo>
+   ~/Projects/zed-standards/install.py --clean <path-to-repo>
    ```
    This safely identifies and removes only symlinks pointing to `zed-standards` (`AGENTS.md`, `.agents/skills/*`), while preserving any project-native agent files or non-standards skills.
 3. **Rely on `.gitignore`**: Because `.agents/`, `AGENTS.md`, and `.zed/` are ignored in `.gitignore`, target machines will never accidentally commit local editor state.
@@ -105,7 +105,7 @@ deploy-standards() {
 2. **Clean Project Repositories**:
    On the remote node, strip personal zed symlinks:
    ```bash
-   ~/Projects/zed-standards/install.sh --clean ~/Projects/<project-name>
+   ~/Projects/zed-standards/install.py --clean ~/Projects/<project-name>
    ```
 3. **Register Peer Remote in WSL**:
    In your project on WSL:
