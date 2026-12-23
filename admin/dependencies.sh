@@ -216,12 +216,11 @@ if [[ "$MODE" == "install" ]]; then
         if ! command -v xorriso >/dev/null 2>&1; then
             log_info "[+] Installing xorriso via apt (required for cidata.iso building)..."
             if command -v apt >/dev/null 2>&1; then
-                sudo apt update >/dev/null 2>&1 || true
-                sudo apt install -y xorriso >/dev/null 2>&1 || true
-                if command -v xorriso >/dev/null 2>&1; then
+                sudo apt update >/dev/null 2>&1 || echo "[!] Warning: 'sudo apt update' failed; package lists may be stale." >&2
+                if sudo apt install -y xorriso >/dev/null 2>&1; then
                     log_info "[+] xorriso successfully installed via apt."
                 else
-                    log_info "[!] Failed to install xorriso via apt. Try: sudo apt install xorriso"
+                    echo "[!] Failed to install xorriso via apt. Try: sudo apt install xorriso" >&2
                 fi
             else
                 log_info "[!] apt not available. Cannot install xorriso via package manager."
@@ -236,13 +235,12 @@ if [[ "$MODE" == "install" ]]; then
         if ! command -v pipx >/dev/null 2>&1; then
             log_info "[+] Installing pipx via apt (recommended for isolated Python app installation)..."
             if command -v apt >/dev/null 2>&1; then
-                sudo apt update >/dev/null 2>&1 || true
-                sudo apt install -y pipx >/dev/null 2>&1 || true
-                if command -v pipx >/dev/null 2>&1; then
+                sudo apt update >/dev/null 2>&1 || echo "[!] Warning: 'sudo apt update' failed; package lists may be stale." >&2
+                if sudo apt install -y pipx >/dev/null 2>&1; then
                     pipx ensurepath >/dev/null 2>&1 || true
                     log_info "[+] pipx successfully installed via apt."
                 else
-                    log_info "[!] Failed to install pipx via apt. Try: sudo apt install pipx"
+                    echo "[!] Failed to install pipx via apt. Try: sudo apt install pipx" >&2
                 fi
             else
                 log_info "[!] apt not available. Cannot install pipx via package manager."
@@ -264,34 +262,35 @@ if [[ "$MODE" == "install" ]]; then
     # Install tomlkit via isolated temporary bootstrap venv
     if [[ " ${MISSING_USER[*]} " =~ " tomlkit " ]] || [[ "$MODE" == "install" ]]; then
         log_info "[+] Installing tomlkit into $PY_USER_SITE..."
-        TMP_VENV="/tmp/vmp-pip-bootstrap-$$"
-        python3 -m venv "$TMP_VENV" 2>/dev/null || true
-        if [[ -x "$TMP_VENV/bin/pip" ]]; then
-            "$TMP_VENV/bin/pip" install --upgrade --target "$PY_USER_SITE" tomlkit >/dev/null 2>&1 || true
-            rm -rf "$TMP_VENV"
-            log_info "[+] tomlkit successfully installed to user site-packages."
+        TMP_VENV="$(mktemp -d "${TMPDIR:-/tmp}/vmp-pip-bootstrap.XXXXXX")"
+        chmod 700 "$TMP_VENV"
+        if python3 -m venv "$TMP_VENV" 2>/dev/null && [[ -x "$TMP_VENV/bin/pip" ]]; then
+            if "$TMP_VENV/bin/pip" install --upgrade --target "$PY_USER_SITE" tomlkit >/dev/null 2>&1; then
+                log_info "[+] tomlkit successfully installed to user site-packages."
+            else
+                echo "[!] Failed to install tomlkit via pip bootstrap venv." >&2
+            fi
         else
-            rm -rf "$TMP_VENV"
             log_info "[!] Notice: python3-venv pip unavailable. Try: pipx install tomlkit or sudo apt install python3-tomlkit"
         fi
+        rm -rf "$TMP_VENV"
     fi
 
     # Install ruff into ~/.local/bin if missing
     if [[ " ${MISSING_USER[*]} " =~ " ruff " ]]; then
         log_info "[+] Installing ruff into $USER_BIN..."
-        TMP_VENV="/tmp/vmp-pip-bootstrap-$$"
-        python3 -m venv "$TMP_VENV" 2>/dev/null || true
-        if [[ -x "$TMP_VENV/bin/pip" ]]; then
-            "$TMP_VENV/bin/pip" install --upgrade ruff >/dev/null 2>&1 || true
-            if [[ -f "$TMP_VENV/bin/ruff" ]]; then
+        TMP_VENV="$(mktemp -d "${TMPDIR:-/tmp}/vmp-pip-bootstrap.XXXXXX")"
+        chmod 700 "$TMP_VENV"
+        if python3 -m venv "$TMP_VENV" 2>/dev/null && [[ -x "$TMP_VENV/bin/pip" ]]; then
+            if "$TMP_VENV/bin/pip" install --upgrade ruff >/dev/null 2>&1 && [[ -f "$TMP_VENV/bin/ruff" ]]; then
                 cp "$TMP_VENV/bin/ruff" "$USER_BIN/ruff"
                 chmod +x "$USER_BIN/ruff"
                 log_info "[+] ruff successfully installed to $USER_BIN/ruff."
+            else
+                echo "[!] Failed to install ruff via pip bootstrap venv." >&2
             fi
-            rm -rf "$TMP_VENV"
-        else
-            rm -rf "$TMP_VENV"
         fi
+        rm -rf "$TMP_VENV"
     fi
 
     # Re-run check after install

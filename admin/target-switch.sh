@@ -136,7 +136,10 @@ fi
 # 3. Gentle, Non-Blocking WSL JJ Version Check
 # ------------------------------------------------------------------------------
 check_wsl_jj_version() {
-    local cache_file="/tmp/jj-latest-tag.cache"
+    # Cache lives in the per-user XDG cache dir (never shared /tmp), is written
+    # atomically (temp file + rename) with mode 0600.
+    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zed-standards"
+    local cache_file="$cache_dir/jj-latest-tag.cache"
     local latest_tag=""
     local current_ver=""
 
@@ -150,7 +153,12 @@ check_wsl_jj_version() {
         latest_tag=$(curl -sS --max-time 1 "https://api.github.com/repos/jj-vcs/jj/releases/latest" 2>/dev/null \
             | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n1 || true)
         if [[ -n "$latest_tag" ]]; then
-            echo "$latest_tag" > "$cache_file" 2>/dev/null || true
+            mkdir -p "$cache_dir"
+            local tmp_cache
+            tmp_cache="$(mktemp "$cache_dir/.jj-latest-tag.XXXXXX")"
+            printf '%s\n' "$latest_tag" > "$tmp_cache"
+            chmod 600 "$tmp_cache"
+            mv -f "$tmp_cache" "$cache_file"
         fi
     fi
 
@@ -177,6 +185,10 @@ fi
 # 3. Interactive Target Host Selection (Fallback)
 # ------------------------------------------------------------------------------
 if [[ -z "$TARGET_HOST" ]]; then
+    if ! [[ -t 0 ]]; then
+        echo "[-] Error: no target host given and stdin is not a TTY; pass the host as an argument (see --help)." >&2
+        exit 1
+    fi
     available_hosts=()
     if [[ -f "${HOME}/.ssh/config" ]]; then
         while read -r line; do
@@ -191,7 +203,10 @@ if [[ -z "$TARGET_HOST" ]]; then
     fi
 
     if (( ${#available_hosts[@]} == 0 )); then
-        read -r -p "Enter target hostname or SSH alias: " TARGET_HOST
+        read -r -p "Enter target hostname or SSH alias: " TARGET_HOST || {
+            echo "[-] Error: EOF on stdin; no target host specified." >&2
+            exit 1
+        }
         if [[ -z "$TARGET_HOST" ]]; then
             echo "[-] Error: No target host specified." >&2
             exit 1
@@ -203,7 +218,10 @@ if [[ -z "$TARGET_HOST" ]]; then
         done
         echo ""
         while true; do
-            read -r -p "Enter selection [1-${#available_hosts[@]}]: " selection
+            read -r -p "Enter selection [1-${#available_hosts[@]}]: " selection || {
+                echo "[-] Error: EOF on stdin; no target host selected." >&2
+                exit 1
+            }
             if [[ "$selection" =~ ^[0-9]+$ ]] && (( selection >= 1 && selection <= ${#available_hosts[@]} )); then
                 TARGET_HOST="${available_hosts[$(( selection - 1 ))]}"
                 break
@@ -227,6 +245,12 @@ else
     SSH_TARGET="${TARGET_HOST}"
 fi
 
+# All remote invocations go through this helper: bounded connect timeout and
+# batch mode (the connectivity probe below already requires non-interactive auth).
+ssh_target() {
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$SSH_TARGET" "$@"
+}
+
 echo "===================================================================="
 echo " Target Host Switcher"
 echo "===================================================================="
@@ -243,7 +267,7 @@ echo "===================================================================="
 # 4. Resolve Remote User, Directory, & Verify SSH
 # ------------------------------------------------------------------------------
 echo "[*] Checking SSH connectivity to $SSH_TARGET..."
-if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$SSH_TARGET" "true" 2>/dev/null; then
+if ! ssh_target "true" 2>/dev/null; then
     echo "[-] Error: SSH connection to '$SSH_TARGET' failed." >&2
     echo "    Please resolve your SSH connectivity or authentication to '$SSH_TARGET' and try again." >&2
     exit 1
@@ -253,12 +277,12 @@ if [[ -n "$CUSTOM_REMOTE_DIR" ]]; then
     REMOTE_PATH="$CUSTOM_REMOTE_DIR"
 elif [[ "$PROJECT_ROOT" == "$HOME/Projects"/* ]]; then
     # Traditional Projects/<project-name> structure
-    REMOTE_HOME=$(ssh "$SSH_TARGET" 'echo "$HOME"' 2>/dev/null || true)
+    REMOTE_HOME=$(ssh_target 'echo "$HOME"' 2>/dev/null || true)
     REMOTE_HOME="${REMOTE_HOME:-~}"
     REMOTE_PATH="${REMOTE_HOME}/Projects/${PROJECT_NAME}"
 elif [[ "$PROJECT_ROOT" == "$HOME/Clients"/* ]]; then
     # New Clients/<client-name>/<project-name> structure
-    REMOTE_HOME=$(ssh "$SSH_TARGET" 'echo "$HOME"' 2>/dev/null || true)
+    REMOTE_HOME=$(ssh_target 'echo "$HOME"' 2>/dev/null || true)
     REMOTE_HOME="${REMOTE_HOME:-~}"
     # Extract client-name/project-name from PROJECT_ROOT
     REL_PATH="${PROJECT_ROOT#$HOME/Clients/}"
@@ -270,11 +294,16 @@ else
     exit 1
 fi
 
+# Shell-quote remote-side values once (printf %q) so paths/bookmarks containing
+# quotes or spaces cannot break out of the remote command string.
+REMOTE_PATH_Q="$(printf '%q' "$REMOTE_PATH")"
+BOOKMARK_Q="$(printf '%q' "$BOOKMARK")"
+
 # ------------------------------------------------------------------------------
 # 5. Verify & Bootstrap Jujutsu on Remote Target
 # ------------------------------------------------------------------------------
 resolve_remote_jj() {
-    ssh "$SSH_TARGET" '
+    ssh_target '
         if [ -x ~/.local/bin/jj ]; then
             echo ~/.local/bin/jj
         elif [ -x /usr/local/bin/jj ]; then
@@ -293,7 +322,7 @@ REMOTE_JJ="$(resolve_remote_jj)"
 if [[ -z "$REMOTE_JJ" ]]; then
     echo "[!] Jujutsu is missing on $SSH_TARGET."
     echo "    Streaming $REPO_ROOT/admin/jj-install.py to $SSH_TARGET..."
-    ssh "$SSH_TARGET" "python3 -s -- --user" < "$REPO_ROOT/admin/jj-install.py"
+    ssh_target "python3 -s -- --user" < "$REPO_ROOT/admin/jj-install.py"
     REMOTE_JJ="$(resolve_remote_jj)"
     if [[ -z "$REMOTE_JJ" ]]; then
         echo "[-] Error: Failed to locate Jujutsu binary on $SSH_TARGET after installation." >&2
@@ -301,14 +330,15 @@ if [[ -z "$REMOTE_JJ" ]]; then
     fi
 fi
 
-REMOTE_JJ_VER=$(ssh "$SSH_TARGET" "$REMOTE_JJ --version 2>/dev/null" || true)
+REMOTE_JJ_Q="$(printf '%q' "$REMOTE_JJ")"
+REMOTE_JJ_VER=$(ssh_target "$REMOTE_JJ_Q --version 2>/dev/null" || true)
 echo "    [+] Detected on target: $REMOTE_JJ_VER ($REMOTE_JJ)"
 
 # ------------------------------------------------------------------------------
 # 5b. Verify Git (git-receive-pack) on Remote Target
 # ------------------------------------------------------------------------------
 echo "[*] Verifying Git transport capability on $SSH_TARGET..."
-if ! ssh "$SSH_TARGET" "command -v git-receive-pack >/dev/null 2>&1"; then
+if ! ssh_target "command -v git-receive-pack >/dev/null 2>&1"; then
     echo "[-] Error: 'git-receive-pack' is not installed on $SSH_TARGET." >&2
     echo "    Git is required on the target host to receive pushes over SSH." >&2
     echo "    Please install it on the target host:" >&2
@@ -320,23 +350,23 @@ fi
 # ------------------------------------------------------------------------------
 # 6. Branch: Cold Path (First Time) vs. Warm Path (Normal Switch)
 # ------------------------------------------------------------------------------
-REMOTE_REPO_READY=$(ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.jj' ] || [ -d '${REMOTE_PATH}/.git' ] && echo 'yes' || echo 'no'")
+REMOTE_REPO_READY=$(ssh_target "[ -d ${REMOTE_PATH_Q}/.jj ] || [ -d ${REMOTE_PATH_Q}/.git ] && echo 'yes' || echo 'no'")
 
 if [[ "$REMOTE_REPO_READY" == "no" ]]; then
     echo "--------------------------------------------------------------------"
     echo "[*] Cold Setup: Initializing project on $SSH_TARGET..."
     echo "    Target directory: $REMOTE_PATH"
-    ssh "$SSH_TARGET" "mkdir -p '$REMOTE_PATH'"
+    ssh_target "mkdir -p $REMOTE_PATH_Q"
 
     echo "    Seeding workspace files via rsync..."
     rsync -avz --exclude='.git' --exclude='.jj' "$PROJECT_ROOT/" "${SSH_TARGET}:${REMOTE_PATH}/"
 
     echo "    Initializing Jujutsu repository on target..."
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager git init --colocate"
+    ssh_target "cd $REMOTE_PATH_Q && $REMOTE_JJ_Q --no-pager git init --colocate"
 
     # Determine remote git store
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
-    if ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.git' ]"; then
+    if ssh_target "[ -d ${REMOTE_PATH_Q}/.git ]"; then
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
@@ -355,13 +385,13 @@ if [[ "$REMOTE_REPO_READY" == "no" ]]; then
     jj --no-pager git push --remote target --bookmark "$BOOKMARK"
 
     echo "[*] Advancing remote working copy revision on target..."
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager new '$BOOKMARK' >/dev/null 2>&1"
+    ssh_target "cd $REMOTE_PATH_Q && $REMOTE_JJ_Q --no-pager new $BOOKMARK_Q >/dev/null 2>&1"
 
 else
     echo "--------------------------------------------------------------------"
     echo "[*] Warm Switch: Updating 'target' remote pointer in WSL..."
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
-    if ssh "$SSH_TARGET" "[ -d '${REMOTE_PATH}/.git' ]"; then
+    if ssh_target "[ -d ${REMOTE_PATH_Q}/.git ]"; then
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
@@ -380,7 +410,7 @@ else
     jj --no-pager git push --remote target --bookmark "$BOOKMARK"
 
     echo "[*] Advancing remote working copy revision on target..."
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager new '$BOOKMARK' >/dev/null 2>&1"
+    ssh_target "cd $REMOTE_PATH_Q && $REMOTE_JJ_Q --no-pager new $BOOKMARK_Q >/dev/null 2>&1"
 fi
 
 # ------------------------------------------------------------------------------
@@ -390,7 +420,7 @@ echo "--------------------------------------------------------------------"
 echo "[*] Verifying repository sanity and tree alignment..."
 
 LOCAL_COMMIT=$(jj --no-pager log --no-graph -r "$BOOKMARK" -T commit_id 2>/dev/null || true)
-REMOTE_COMMIT=$(ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $REMOTE_JJ --no-pager log --no-graph -r '$BOOKMARK' -T commit_id 2>/dev/null" || true)
+REMOTE_COMMIT=$(ssh_target "cd $REMOTE_PATH_Q && $REMOTE_JJ_Q --no-pager log --no-graph -r $BOOKMARK_Q -T commit_id 2>/dev/null" || true)
 
 LOCAL_COMMIT="$(echo "$LOCAL_COMMIT" | tr -d '[:space:]')"
 REMOTE_COMMIT="$(echo "$REMOTE_COMMIT" | tr -d '[:space:]')"

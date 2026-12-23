@@ -11,13 +11,17 @@ require_root() {
     fi
 }
 
-# Safely installs a file with change detection, interactive diffing, and permissions
+# Safely installs a file with change detection, interactive diffing, and permissions.
+# Usage: install_file_safely <src> <dest> [mode] [owner] [group] [--yes]
+#   --yes (6th arg) skips the interactive prompt and overwrites on diff;
+#   without it, a non-TTY stdin is an error (automation must be explicit).
 install_file_safely() {
     local src="$1"
     local dest="$2"
     local mode="${3:-0644}"
     local owner="${4:-root}"
     local group="${5:-root}"
+    local assume_yes="${6:-}"
 
     if [[ ! -f "$src" ]]; then
         echo "[-] Error: Source file not found: $src" >&2
@@ -26,19 +30,50 @@ install_file_safely() {
 
     mkdir -p "$(dirname "$dest")"
 
+    # Stages src into a temp file in the destination directory, then atomically
+    # renames it over dest (same filesystem => atomic). On overwrite, a
+    # timestamped backup of the original is created first.
+    _stage_and_install() {
+        local tmp="$dest.tmp.$$"
+        if ! cp "$src" "$tmp" || ! chmod "$mode" "$tmp"; then
+            rm -f "$tmp"
+            echo "[-] Error: failed to stage $dest; original left untouched." >&2
+            return 1
+        fi
+        chown "$owner:$group" "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$dest"
+    }
+
     if [[ -f "$dest" ]]; then
         if cmp -s "$src" "$dest"; then
             echo "   [UNCHANGED] $dest"
-            chmod "$mode" "$dest"
-            chown "$owner:$group" "$dest" 2>/dev/null || true
+            # Never force mode/owner on an unchanged file: verify and warn only,
+            # so an intentionally stricter mode (e.g. 0600 on a secret) survives.
+            local current_mode
+            current_mode="$(stat -c '%a' "$dest" 2>/dev/null || echo '?')"
+            if [[ "$current_mode" != "$mode" ]]; then
+                echo "   [!] Warning: $dest has mode $current_mode (expected $mode); left unchanged." >&2
+            fi
             return 0
         fi
 
         echo "   [DIFF DETECTED] $dest exists and differs from source."
 
+        if [[ "$assume_yes" != "--yes" && "$assume_yes" != "-y" ]] && ! [[ -t 0 ]]; then
+            echo "[-] Error: stdin is not a TTY; pass --yes to overwrite $dest non-interactively." >&2
+            return 1
+        fi
+
         while true; do
-            local choice
-            read -r -p "   Action for $dest [y=Overwrite / d=Show diff / n=Skip / c=Cancel]: " choice
+            local choice=""
+            if [[ "$assume_yes" == "--yes" || "$assume_yes" == "-y" ]]; then
+                choice="y"
+            else
+                read -r -p "   Action for $dest [y=Overwrite / d=Show diff / n=Skip / c=Cancel]: " choice || {
+                    echo "[-] Error: EOF on stdin; aborting without changes." >&2
+                    return 1
+                }
+            fi
             case "$choice" in
                 [Dd]*)
                     echo "   --- Diff ($dest -> $src) ---"
@@ -46,10 +81,11 @@ install_file_safely() {
                     echo "   ----------------------------"
                     ;;
                 [Yy]*)
-                    cp "$src" "$dest"
-                    chmod "$mode" "$dest"
-                    chown "$owner:$group" "$dest" 2>/dev/null || true
-                    echo "   [UPDATED] $dest"
+                    local backup
+                    backup="$dest.bak.$(date -u +%Y%m%dT%H%M%SZ)"
+                    cp -p "$dest" "$backup"
+                    _stage_and_install || return 1
+                    echo "   [UPDATED] $dest (backup: $backup)"
                     return 0
                     ;;
                 [Nn]*)
@@ -66,9 +102,7 @@ install_file_safely() {
             esac
         done
     else
-        cp "$src" "$dest"
-        chmod "$mode" "$dest"
-        chown "$owner:$group" "$dest" 2>/dev/null || true
+        _stage_and_install || return 1
         echo "   [CREATED] $dest"
         return 0
     fi
@@ -80,6 +114,10 @@ install_symlink() {
     local link_name="$2"
 
     mkdir -p "$(dirname "$link_name")"
+    if [[ -d "$link_name" && ! -L "$link_name" ]]; then
+        echo "[-] Error: $link_name is a real directory; refusing to nest a symlink inside it." >&2
+        return 1
+    fi
     ln -sf "$target" "$link_name"
     echo "   [SYMLINK] $link_name -> $target"
 }

@@ -10,6 +10,7 @@ import argparse
 import os
 import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -231,7 +232,10 @@ def link_lib_only() -> int:
         user_site.mkdir(parents=True, exist_ok=True)
         pth_file = user_site / "dev_bootstrap.pth"
         pth_content = f"{PY_LIB_DIR}\n"
-        pth_file.write_text(pth_content, encoding="utf-8")
+        # Atomic write: temp file in the same directory, then rename.
+        pth_tmp = user_site / f".dev_bootstrap.pth.{os.getpid()}.tmp"
+        pth_tmp.write_text(pth_content, encoding="utf-8")
+        os.replace(pth_tmp, pth_file)
         print(
             f"    [+] Registered Python package path (.pth): {pth_file} -> {PY_LIB_DIR}"
         )
@@ -279,7 +283,8 @@ def link_global() -> int:
         global_agents.symlink_to(SOURCE_AGENTS)
         print(f"    [+] Refreshed: {global_agents} -> {SOURCE_AGENTS}")
     elif global_agents.exists():
-        bak_file = global_agents.with_name("AGENTS.md.bak")
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        bak_file = global_agents.with_name(f"AGENTS.md.bak.{ts}")
         print(f"    [!] Notice: {global_agents} is an existing regular file.")
         print(f"        Backing up to {bak_file.name} before replacing with symlink.")
         shutil.copy2(global_agents, bak_file)

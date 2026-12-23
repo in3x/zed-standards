@@ -8,6 +8,7 @@ Mirrors admin/jj-install.sh; the Bash script remains the reference.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -85,6 +86,48 @@ def download(url: str, dest: Path) -> None:
             shutil.copyfileobj(resp, f)
     except (urllib.error.URLError, OSError) as e:
         error_exit(f"Failed to download {url}: {e}")
+
+
+def fetch_optional(url: str, dest: Path) -> bool:
+    """Best-effort download; returns False instead of exiting on failure."""
+    try:
+        with urllib.request.urlopen(url, timeout=30) as resp, open(dest, "wb") as f:
+            shutil.copyfileobj(resp, f)
+        return True
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def expected_sha256(tag: str, filename: str, work: Path) -> str:
+    """Fetch the official SHA256 for filename from the release assets.
+
+    Prefers the release ``checksums.txt`` manifest; falls back to the per-asset
+    ``<filename>.sha256`` file. Refuses (exits) if no checksum can be obtained.
+    """
+    base = f"https://github.com/{REPO}/releases/download/{tag}"
+    manifest = work / "checksums.txt"
+    if fetch_optional(f"{base}/checksums.txt", manifest):
+        for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[-1].lstrip("*") == filename:
+                return parts[0].lower()
+    asset = work / f"{filename}.sha256"
+    if fetch_optional(f"{base}/{filename}.sha256", asset):
+        first = asset.read_text(encoding="utf-8", errors="replace").split()
+        if first and len(first[0]) == 64:
+            return first[0].lower()
+    error_exit(
+        f"Could not fetch an official SHA256 checksum for {filename} "
+        f"(tried checksums.txt and {filename}.sha256); refusing to install an unverified binary."
+    )
 
 
 def main() -> int:
@@ -175,6 +218,16 @@ def main() -> int:
         archive = work / filename
         download(url, archive)
 
+        # Integrity: verify the archive against the release's official checksum
+        # before extracting or installing anything.
+        expected = expected_sha256(target_tag, filename, work)
+        actual = sha256_file(archive)
+        if actual != expected:
+            error_exit(
+                f"SHA256 mismatch for {filename}: expected {expected}, got {actual}. Aborting install."
+            )
+        log(f"SHA256 verified: {actual}")
+
         log("Extracting binary...")
         with tarfile.open(archive, "r:gz") as tf:
             tf.extractall(work, filter="data")
@@ -205,15 +258,25 @@ def main() -> int:
             need_sudo = True
 
         log(f"Installing executable to {target_bin}...")
-        if need_sudo:
-            log(f"Sudo permissions required to install to {target_dir}")
-            subprocess.run(["sudo", "mkdir", "-p", str(target_dir)], check=True)
-            subprocess.run(["sudo", "cp", str(extracted), str(target_bin)], check=True)
-            subprocess.run(["sudo", "chmod", "755", str(target_bin)], check=True)
-        else:
-            target_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(extracted, target_bin)
-            target_bin.chmod(0o755)
+        # Atomic install: stage into the target directory, then rename over the
+        # live binary so it is never observed in a partial state.
+        staged = target_dir / f".jj-install.{os.getpid()}.tmp"
+        try:
+            if need_sudo:
+                log(f"Sudo permissions required to install to {target_dir}")
+                subprocess.run(["sudo", "mkdir", "-p", str(target_dir)], check=True)
+                subprocess.run(["sudo", "cp", str(extracted), str(staged)], check=True)
+                subprocess.run(["sudo", "chmod", "755", str(staged)], check=True)
+                subprocess.run(
+                    ["sudo", "mv", "-f", str(staged), str(target_bin)], check=True
+                )
+            else:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(extracted, staged)
+                os.chmod(staged, 0o755)
+                os.replace(staged, target_bin)
+        finally:
+            staged.unlink(missing_ok=True)
 
     log("Jujutsu upgraded successfully!")
     subprocess.run([str(target_bin), "--version"], check=False)

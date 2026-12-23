@@ -123,6 +123,11 @@ ensure_bashrc_d_loader() {
         echo "===================================================================="
         read -rp "Append this loader block to ~/.bashrc now? [y/N]: " confirm_bashrc || confirm_bashrc=""
         if [[ "$confirm_bashrc" =~ ^[Yy]$ ]]; then
+            local ts bak
+            ts="$(date -u +%Y%m%dT%H%M%SZ)"
+            bak="${HOME}/.bashrc.bak.${ts}"
+            cp -p "${HOME}/.bashrc" "$bak"
+            echo "[+] Backed up ~/.bashrc to $bak"
             cat <<'EOF' >> "${HOME}/.bashrc"
 
 # Source ~/.bashrc.d drop-ins
@@ -168,6 +173,10 @@ link_dev_bootstrap_lib() {
     local target_symlink="${lib_dir}/dev-bootstrap"
 
     mkdir -p "$lib_dir"
+    if [[ -d "$target_symlink" && ! -L "$target_symlink" ]]; then
+        echo "[-] Error: $target_symlink is a real directory; refusing to nest a symlink inside it." >&2
+        return 1
+    fi
     ln -sfn "$REPO_ROOT/lib/sh" "$target_symlink"
     echo "[+] Linked shared Bash library: $target_symlink -> $REPO_ROOT/lib/sh"
 
@@ -177,7 +186,9 @@ link_dev_bootstrap_lib() {
         user_site="$(python3 -m site --user-site 2>/dev/null || true)"
         if [[ -n "$user_site" ]]; then
             mkdir -p "$user_site"
-            echo "$REPO_ROOT/lib/python" > "${user_site}/dev_bootstrap.pth"
+            local pth_tmp="${user_site}/.dev_bootstrap.pth.$$"
+            echo "$REPO_ROOT/lib/python" > "$pth_tmp"
+            mv -f "$pth_tmp" "${user_site}/dev_bootstrap.pth"
             echo "[+] Registered Python package path (.pth): ${user_site}/dev_bootstrap.pth"
         fi
     fi
