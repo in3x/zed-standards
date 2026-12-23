@@ -100,7 +100,7 @@ To keep documentation clean, scannable, and maintainable:
 
 ## 5. Symbolic Placeholders Pattern (`<descriptive-name>`)
 
-Never include hardcoded private IP addresses, environment-specific hostnames, or private subnets in documentation examples unless explicitly instructed.
+Never include hardcoded private IP addresses, environment-specific hostnames, or private subnets in documentation examples unless explicitly instructed. The only literal IPs ever allowed are RFC 5737 documentation ranges (e.g. `203.0.113.0/24` TEST-NET-3); even in "prohibited antipattern" example columns, use clearly fake values such as `203.0.113.10` or `<example-host>`.
 
 ### The Rule:
 Always use uppercase or kebab-case symbolic reference names enclosed in angle brackets **`<...>`**.
@@ -108,14 +108,14 @@ Always use uppercase or kebab-case symbolic reference names enclosed in angle br
 ### Standard Reference Names:
 | Infrastructure Element | Standard Placeholder Syntax | Prohibited Antipattern |
 | :--- | :--- | :--- |
-| Hypervisor API endpoint | `<working-vm-host>` or `<hypervisor-ip>` | `192.168.21.99`, `thyme` |
-| TrueNAS management host | `<truenas-host-ip>` | `192.168.21.12`, `doombox` |
-| Storage export host | `<nfs-storage-host>` | `192.168.21.12` |
-| Gateway / Router IP | `<gateway-ip>` | `192.168.21.1` |
-| Assigned / dynamic VM IP | `<assigned-ip>` | `192.168.21.106` |
-| Network Subnet / CIDR | `<subnet-cidr>` | `192.168.21.0/24` |
-| Physical network uplink | `<physical-nic>` | `enp1s0`, `eth0` |
-| ZFS Storage Pool | `<pool>` | `tank`, `doombox` |
+| Hypervisor API endpoint | `<working-vm-host>` or `<hypervisor-ip>` | `203.0.113.10`, `<example-host>` |
+| TrueNAS management host | `<truenas-host-ip>` | `203.0.113.20`, `<example-nas>` |
+| Storage export host | `<nfs-storage-host>` | `203.0.113.20` |
+| Gateway / Router IP | `<gateway-ip>` | `203.0.113.1` |
+| Assigned / dynamic VM IP | `<assigned-ip>` | `203.0.113.106` |
+| Network Subnet / CIDR | `<subnet-cidr>` | `203.0.113.0/24` |
+| Physical network uplink | `<physical-nic>` | `<example-nic>`, `<example-nic-2>` |
+| ZFS Storage Pool | `<pool>` | `<example-pool>`, `<example-host>` |
 
 ### Why This Pattern is Mandatory:
 1. **Operator Clarity**: The angle brackets `<...>` immediately signal to a distracted reader that this value must be replaced with their own environment's actual configuration.

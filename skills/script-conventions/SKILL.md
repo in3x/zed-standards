@@ -111,6 +111,11 @@ EOF
         echo "===================================================================="
         read -rp "Append this loader block to ~/.bashrc now? [y/N]: " confirm_bashrc
         if [[ "$confirm_bashrc" =~ ^[Yy]$ ]]; then
+            # Timestamped backup before any dotfile edit (never overwrite a previous backup)
+            local ts
+            ts="$(date -u +%Y%m%dT%H%M%SZ)"
+            cp -p "${HOME}/.bashrc" "${HOME}/.bashrc.bak.${ts}"
+            echo "[+] Backed up ~/.bashrc to ~/.bashrc.bak.${ts}"
             cat <<'EOF' >> "${HOME}/.bashrc"
 
 # Source ~/.bashrc.d drop-ins

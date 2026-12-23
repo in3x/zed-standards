@@ -11,7 +11,7 @@ Maintain a temporary top-level `STANDARDS-QUEUE.md` in repository roots for imme
 - **Capture Trigger (`"queue standard: <details>"` or `"sync queue: <details>"`)**:
   - Immediately append a single imperative bullet to `STANDARDS-QUEUE.md` without derailing the active coding task.
 - **Drain & Sync Workflow (`"drain the queue"` or `"sync standards"` in a fresh Mistral Small 4 thread)**:
-  1. Execute each bullet in `STANDARDS-QUEUE.md` (editing `~/Projects/zed-standards/agents.md` or `~/Projects/zed-standards/skills/` directly—symlinked repos inherit updates automatically; run the `zed-standards` install script only if a target repo is missing its symlinks).
+  1. Execute each bullet in `STANDARDS-QUEUE.md` (editing `~/Projects/zed-standards/AGENTS.md` or `~/Projects/zed-standards/skills/` directly—symlinked repos inherit updates automatically; run the `zed-standards` install script only if a target repo is missing its symlinks).
   2. Run `/home/eric/.local/bin/ruff check --fix .` and `/home/eric/.local/bin/ruff format .` if Python files changed.
   3. Clear completed bullets from `STANDARDS-QUEUE.md` (delete the file if empty) before running `"mark it"`.
   4. If `~/Projects/zed-standards` was modified, run `"mark it"` inside `~/Projects/zed-standards` so central standards changes are sealed in `jj`.

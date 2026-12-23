@@ -68,9 +68,14 @@ A dedicated script (`admin/site-profile.sh`) manages the profile lifecycle:
 - **Run 1 (New Profile):** Copies templates from `conf/` into `site-conf/<site>/`.
 - **Run N (Existing Profile):** Performs a structured diff/merge between new upstream keys in `conf/` and the customized `site-conf/<site>/`.
 
+### 4. Local Overrides via `99-*.conf` Drop-Ins
+- Node-local exceptions live in drop-in files named `99-*.conf` alongside the main `<app>.conf` (e.g. `99-local.conf`, matching the `conf/99-local.conf.example` convention).
+- Precedence is lexical: `<app>.conf` loads first, then every `99-*.conf` in sorted order — later drop-ins override earlier keys.
+- Never fork the canonical `site-conf/<site>/` profile for a one-off node tweak; add a `99-*.conf` drop-in instead so Run-N merges stay non-destructive.
+
 ---
 
-## 4. Packaging & Building Bundle: `admin/site-profile.sh`
+## 5. Packaging & Building Bundle: `admin/site-profile.sh`
 
 Every repository employing `site-conf/` should include `admin/site-profile.sh`:
 
@@ -126,36 +131,110 @@ create_profile() {
     done
 }
 
-# 3. Run N: Deep merge new upstream keys without clobbering site customizations
+# 3. Run N: Deep merge new upstream keys without clobbering site customizations.
+#    Mirrors lib/python/dev_bootstrap/site_profile.py: comment/whitespace-preserving
+#    line merge (site values always win), timestamped backup, atomic temp+rename.
 merge_profile() {
     local site="$1"
     local tpl="$TEMPLATE_DIR/$PROFILE_CONF"
     local site_conf="$SITE_CONF_DIR/$site/$PROFILE_CONF"
 
     python3 - "$tpl" "$site_conf" <<'PYEOF'
-import sys, tomllib
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
-template_path, site_path = Path(sys.argv[1]), Path(sys.argv[2])
-with open(template_path, "rb") as f:
-    template = tomllib.load(f)
-with open(site_path, "rb") as f:
-    site = tomllib.load(f)
+tpl_path, site_path = Path(sys.argv[1]), Path(sys.argv[2])
+tpl_lines = tpl_path.read_text(encoding="utf-8").splitlines()
+site_text = site_path.read_text(encoding="utf-8")
+site_lines = site_text.splitlines()
 
+
+def sec_of(line):
+    s = line.strip()
+    return s[1:-1].strip() if s.startswith("[") and s.endswith("]") else None
+
+
+def key_of(line):
+    s = line.strip()
+    if not s or s.startswith(("#", ";")) or sec_of(line) is not None or "=" not in s:
+        return None
+    return s.split("=", 1)[0].strip()
+
+
+def index(lines):
+    """Return (keys, blocks): keys maps section-or-None to its key set,
+    blocks maps section-or-None to the raw template lines for it."""
+    keys, blocks, cur = {}, {}, None
+    for line in lines:
+        sec = sec_of(line)
+        if sec is not None:
+            cur = sec
+            keys.setdefault(cur, set())
+            blocks.setdefault(cur, []).append(line)
+            continue
+        k = key_of(line)
+        keys.setdefault(cur, set())
+        if k is not None:
+            keys[cur].add(k)
+            blocks.setdefault(cur, []).append(line)
+    return keys, blocks
+
+
+t_keys, t_blocks = index(tpl_lines)
+s_keys, _ = index(site_lines)
+
+result = list(site_lines)
 added = []
-def merge(t, s, p=""):
-    for k, v in t.items():
-        if k not in s:
-            s[k] = v
-            added.append(f"{p}{k}")
-        elif isinstance(v, dict) and isinstance(s[k], dict):
-            merge(v, s[k], f"{p}{k}.")
 
-merge(template, site)
-if added:
-    print(f"[+] Merged {len(added)} new upstream keys into {site_path}.")
-else:
+# 1. Whole missing sections are appended verbatim from the template
+for sec, block in t_blocks.items():
+    if sec is None or sec in s_keys:
+        continue
+    if result and result[-1].strip():
+        result.append("")
+    result.extend(block)
+    added.append(f"[{sec}] (section)")
+
+# 2. Missing keys are inserted right after their section header (root keys go
+#    before the first section). Existing site values are never overwritten.
+for sec, keys in t_keys.items():
+    if sec is not None and sec not in s_keys:
+        continue
+    for line in t_blocks.get(sec, []):
+        k = key_of(line)
+        if k is None or k in s_keys.get(sec, set()):
+            continue
+        if sec is None:
+            idx = next((i for i, l in enumerate(result) if sec_of(l) is not None), len(result))
+        else:
+            idx = next(i for i, l in enumerate(result) if sec_of(l) == sec) + 1
+        result.insert(idx, line)
+        s_keys.setdefault(sec, set()).add(k)
+        added.append(f"{sec or '(root)'}:{k}")
+
+if not added:
     print(f"[i] {site_path} is already up to date with conf/ templates.")
+    sys.exit(0)
+
+merged = "\n".join(result) + "\n"
+
+# Timestamped backup, then atomic write via temp file + os.replace (mode preserved)
+ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+backup = site_path.with_name(f"{site_path.name}.bak.{ts}")
+backup.write_text(site_text, encoding="utf-8")
+fd, tmp = tempfile.mkstemp(dir=site_path.parent, prefix=f".{site_path.name}.", suffix=".tmp")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(merged)
+    os.chmod(tmp, os.stat(site_path).st_mode & 0o777)
+    os.replace(tmp, site_path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+print(f"[+] Merged {len(added)} new upstream keys into {site_path} (backup: {backup.name}).")
 PYEOF
 }
 
