@@ -158,7 +158,7 @@ A key architectural evolution in `zed-standards` is the decoupling of **Universa
 │                                                                        │
 │  - Evaluated ONLY when matching tasks are actively performed.          │
 │  - Full self-contained runbooks with executable recipes:               │
-│      • package-scaffolding : build-zipapp.sh, install.sh templates    │
+│      • package-scaffolding : build-zipapp.sh, install.py templates    │
 │      • site-conf-pattern   : admin/site-profile.sh deep merge bundle   │
 │      • vm-provisioner-pattern : 2/3-layer model, clean-slate workflow  │
 │      • script-conventions  : ~/.bashrc.d and safety preambles          │

@@ -37,8 +37,8 @@ Instead of manually managing static remotes for each test machine (`lake`, `pond
 
 ```bash
 # Inside any project repository on WSL:
-target-switch monk8        # Points 'target' remote to monk8
-target-switch eric@lake    # Points 'target' remote to lake as user eric
+target-switch <host>        # Points 'target' remote to named
+target-switch <user>@<host> # Points 'target' remote to named host as named user 
 target-switch --current    # Query currently active target for this repository
 ```
 

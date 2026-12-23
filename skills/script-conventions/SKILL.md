@@ -14,7 +14,7 @@ description: Detailed standards for authoring operational and administrative Bas
   - Run interactively by an administrator with `sudo` privileges.
 
 ## 2. Naming Standard
-- Format: `<app>-<function>.sh` (e.g., `gitea-backup.sh`, `site-profile.sh`, `jj-install.sh`).
+- Format: `<app>-<function>.[sh|py]` (e.g., `gitea-backup.sh`, `site-profile.sh`, `jj-install.py`).
 - Keep scripts focused on a single function or tightly coupled set of operations.
 
 ## 3. Interpreter & Safety Preamble

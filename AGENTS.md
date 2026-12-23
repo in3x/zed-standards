@@ -42,7 +42,7 @@
 - **Architecture Tiers**:
   - **Client**: Windows workstation running the Zed editor interface.
   - **Development Host (Canonical)**: WSL environment where the repository resides, the agent runs, files are edited, and version control (`jj`) is executed.
-  - **Remote Test Environments**: Remote machines (such as `lake`, `pond`, `monk8`, etc.) used for deployment validation and test execution.
+  - **Remote Test Environments**: Remote machines used for deployment validation and test execution.
 - **Remote Testing via SSH**:
   - Discover the active target host via the floating `target` remote in Jujutsu:
     ```bash

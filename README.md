@@ -135,10 +135,10 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
 
    ```bash
    # Switch active target to monk8 and sync main bookmark
-   ~/Projects/zed-standards/admin/target-switch.sh monk8
+   ~/Projects/zed-standards/admin/target-switch.sh <target>
 
    # Switch to lake and sync a specific feature bookmark
-   ~/Projects/zed-standards/admin/target-switch.sh lake -b feature-auth
+   ~/Projects/zed-standards/admin/target-switch.sh <target> -b feature-auth
 
    # Interactive menu fallback (selects from ~/.ssh/config)
    ~/Projects/zed-standards/admin/target-switch.sh
@@ -298,8 +298,6 @@ zed-standards/
 │   ├── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
 │   └── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
 ├── to-be-deleted/             # Legacy shell scripts staged for retirement
-│   ├── install.sh
-│   └── jj-install.sh
 ├── lib/                       # Shared platform libraries
 │   ├── sh/                    # Pure Bash library (symlinked to ~/.local/lib/dev-bootstrap)
 │   │   ├── lib-common.sh      # Loader for all platform primitives
@@ -358,8 +356,8 @@ If you are inspecting how the headless platform library (`lib/` $\rightarrow$ `d
    Our operational targets span Ubuntu development seats, Debian appliances, RHEL/Rocky servers with active SELinux, and isolated lab nodes without direct outbound internet access. A self-extracting tarball bundle (`dev-bootstrap.tar.gz`) combined with standard `curl` and `tar` operates reliably across all distros without package manager locks or internet repository dependencies.
 
 3. **Two-Stage Workflow: Testing vs. Production**:
-   - **Rapid Testing & Debugging**: During active development, code is synchronized directly from WSL to target hosts (`lake`, `pond`, `monk8`) using `rsync` for sub-second, zero-commit iteration.
-   - **Cold Standalone Deployment**: When a project's standalone deployment script (e.g. `cadence-deploy.sh`) runs on an unprovisioned or out-of-date target, it detects the missing or outdated library, notifies the operator with full transparency, and offers to download and extract the verified headless release kit to `/usr/local/lib/dev-bootstrap` (system mode) or `~/.local/lib/dev-bootstrap` (user mode).
+   - **Rapid Testing & Debugging**: During active development, code is synchronized directly from WSL to target hosts using `rsync` for sub-second, zero-commit iteration.
+   - **Cold Standalone Deployment**: When a project's standalone deployment script (e.g. `install.py` runs on an unprovisioned or out-of-date target, it detects the missing or outdated library, notifies the operator with full transparency, and offers to download and extract the verified headless release kit to `/usr/local/lib/dev-bootstrap` (system mode) or `~/.local/lib/dev-bootstrap` (user mode).
 
 4. **Semantic In-Place Upgrades Without Dependency Rot**:
    Instead of attempting complex multi-version garbage collection without a package database:

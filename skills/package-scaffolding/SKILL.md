@@ -129,7 +129,7 @@ echo "[+] Built $OUT ($(stat -c%s "$OUT") bytes)"
 "$OUT" --version
 ```
 
-### B. User-Mode Installer (`scripts/install.sh`)
+### B. User-Mode Installer (`scripts/install.py`)
 Installs the executable zipapp into `~/.local/bin/`, libraries to `~/.local/lib/`, links configuration, and offers the `~/.bashrc.d` drop-in:
 
 ```bash
