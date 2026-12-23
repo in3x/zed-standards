@@ -7,3 +7,8 @@ __pycache__/
 /.agents/
 
 STANDARDS-QUEUE.md
+
+.agents/
+AGENTS.md
+.zed/
+admin/dependencies.sh
