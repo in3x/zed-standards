@@ -12,6 +12,7 @@ import getpass
 import os
 import secrets
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -75,7 +76,12 @@ NOUNS = (
 
 
 def find_wordlist(custom_path: str | Path | None = None) -> Path | None:
-    """Find the first available wordlist file among standard candidate paths."""
+    """Find the first available wordlist file among standard candidate paths.
+
+    Only deterministic, package-local or system-dict locations are consulted.
+    No environment-variable lookups (zero-magic) and no generic
+    ``/usr/share/dict/words`` fallback that could silently yield weak lists.
+    """
     if custom_path:
         p = Path(custom_path).expanduser().resolve()
         if p.is_file():
@@ -84,14 +90,7 @@ def find_wordlist(custom_path: str | Path | None = None) -> Path | None:
     candidates = [
         DEFAULT_WORDLIST,
         Path("/usr/local/share/dict/eff-words.txt"),
-        Path("/usr/share/dict/words"),
     ]
-
-    repo_root = os.environ.get("REPO_ROOT")
-    if repo_root:
-        candidates.insert(
-            0, Path(repo_root) / "provisioning/wordlists/eff-large-words.txt"
-        )
 
     for c in candidates:
         if c.is_file():
@@ -103,15 +102,30 @@ def generate_diceware_passphrase(
     words_count: int = 4,
     digits_count: int = 7,
     wordlist: str | Path | None = None,
+    min_words: int = 7776,
 ) -> str:
     """Generate a cryptographically secure Diceware passphrase (~75+ bits entropy).
 
     Format: <word>-<word>-<word>-<word>-<xxx>-<xxxx>
+
+    Raises ValueError on invalid counts or an undersized wordlist.
     """
+    if words_count < 1:
+        raise ValueError(f"words_count must be >= 1, got {words_count}")
+    if digits_count < 0:
+        raise ValueError(f"digits_count must be >= 0, got {digits_count}")
+
     wl_path = find_wordlist(wordlist)
     if wl_path and wl_path.is_file():
         text = wl_path.read_text(encoding="utf-8", errors="replace")
-        words = [line.strip().lower() for line in text.splitlines() if line.strip()]
+        entries = [line.strip().lower() for line in text.splitlines() if line.strip()]
+        if len(entries) < min_words:
+            raise ValueError(
+                f"Wordlist at {wl_path} has {len(entries)} entries; "
+                f"minimum is {min_words} (use --min-words to override)."
+            )
+        # Words containing '-' collide with the passphrase separator; skip them.
+        words = [w for w in entries if "-" not in w]
         if words:
             selected_words = [secrets.choice(words) for _ in range(words_count)]
             words_part = "-".join(selected_words)
@@ -150,7 +164,11 @@ def proof_of_capture_ceremony(secret: str, label: str = "Credential") -> bool:
         print(f" [SECURITY CEREMONY] {label.upper()} PROOF-OF-CAPTURE")
         print(separator)
         print(f"\n Generated credential for: {label}\n")
-        print(f"   -->   {secret}   <--\n")
+        if sys.stdout.isatty():
+            print(f"   -->   {secret}   <--\n")
+        else:
+            # Never leak the secret into pipes, redirects, or logs.
+            print("   -->   [secret hidden: stdout is not a TTY]   <--\n")
         print(" INSTRUCTIONS:")
         print(
             " 1. Copy and store this credential in a password manager or secure vault."
@@ -168,10 +186,8 @@ def proof_of_capture_ceremony(secret: str, label: str = "Credential") -> bool:
             print("\nProof of capture required:")
             print(f"Please re-type or paste the {label} to verify:")
             try:
-                if sys.stdin.isatty():
-                    verify_input = getpass.getpass(f"Verify {label}: ").strip()
-                else:
-                    verify_input = input(f"Verify {label}: ").strip()
+                # getpass on all paths: never echo the secret back to the terminal.
+                verify_input = getpass.getpass(f"Verify {label}: ").strip()
             except (EOFError, KeyboardInterrupt):
                 print("\n[-] Ceremony aborted by operator.", file=sys.stderr)
                 return False
@@ -195,7 +211,7 @@ def proof_of_capture_ceremony(secret: str, label: str = "Credential") -> bool:
                 return False
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Diceware Passphrase Generation & Proof-of-Capture Ceremony",
     )
@@ -207,6 +223,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--wordlist", type=str, default=None, help="Path to custom wordlist"
+    )
+    parser.add_argument(
+        "--min-words",
+        type=int,
+        default=7776,
+        help="Minimum required wordlist entries (default: 7776)",
     )
 
     subparsers = parser.add_subparsers(dest="command")
@@ -224,6 +246,12 @@ def main() -> int:
     diceware_p.add_argument(
         "--wordlist", type=str, default=None, help="Path to custom wordlist"
     )
+    diceware_p.add_argument(
+        "--min-words",
+        type=int,
+        default=7776,
+        help="Minimum required wordlist entries (default: 7776)",
+    )
 
     # petname subcommand
     subparsers.add_parser(
@@ -231,10 +259,11 @@ def main() -> int:
     )
 
     # ceremony subcommand
+    # NOTE: the secret is NEVER taken as a CLI argument (it would leak via
+    # `ps` and shell history). It is read from DICEWARE_SECRET or prompted.
     ceremony_p = subparsers.add_parser(
         "ceremony", help="Run interactive proof-of-capture ceremony"
     )
-    ceremony_p.add_argument("secret", help="Secret to verify")
     ceremony_p.add_argument(
         "label", nargs="?", default="Credential", help="Credential label"
     )
@@ -256,14 +285,25 @@ def main() -> int:
     gen_conf_p.add_argument(
         "--wordlist", type=str, default=None, help="Path to custom wordlist"
     )
+    gen_conf_p.add_argument(
+        "--min-words",
+        type=int,
+        default=7776,
+        help="Minimum required wordlist entries (default: 7776)",
+    )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if not args.command or args.command == "diceware":
         words = getattr(args, "words", 4)
         digits = getattr(args, "digits", 7)
         wl = getattr(args, "wordlist", None)
-        print(generate_diceware_passphrase(words, digits, wl))
+        min_words = getattr(args, "min_words", 7776)
+        try:
+            print(generate_diceware_passphrase(words, digits, wl, min_words))
+        except ValueError as exc:
+            print(f"[-] Error: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "petname":
@@ -271,14 +311,44 @@ def main() -> int:
         return 0
 
     if args.command == "ceremony":
-        ok = proof_of_capture_ceremony(args.secret, args.label)
+        secret = os.environ.get("DICEWARE_SECRET")
+        if not secret:
+            if sys.stdin.isatty():
+                try:
+                    secret = getpass.getpass(
+                        f"Enter the {args.label} to verify: "
+                    )
+                except (EOFError, KeyboardInterrupt):
+                    print("\n[-] Aborted by operator.", file=sys.stderr)
+                    return 1
+            if not secret:
+                print(
+                    "[-] Error: set DICEWARE_SECRET or run interactively; "
+                    "the secret is never accepted as a CLI argument.",
+                    file=sys.stderr,
+                )
+                return 1
+        ok = proof_of_capture_ceremony(secret, args.label)
         return 0 if ok else 1
 
     if args.command == "generate-and-confirm":
-        pw = generate_diceware_passphrase(args.words, args.digits, args.wordlist)
+        try:
+            pw = generate_diceware_passphrase(
+                args.words, args.digits, args.wordlist, args.min_words
+            )
+        except ValueError as exc:
+            print(f"[-] Error: {exc}", file=sys.stderr)
+            return 1
         ok = proof_of_capture_ceremony(pw, args.label)
         if ok:
-            print(pw)
+            if sys.stdout.isatty():
+                print(pw)
+            else:
+                # Never write the passphrase to a pipe/redirect/log.
+                print(
+                    "[+] Verified. Passphrase not printed: stdout is not a TTY.",
+                    file=sys.stderr,
+                )
             return 0
         return 1
 

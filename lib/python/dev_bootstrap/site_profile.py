@@ -11,9 +11,11 @@ import argparse
 import os
 import re
 import secrets
+import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 # ==============================================================================
@@ -25,15 +27,15 @@ def resolve_or_create_site(
     site_conf_dir: Path,
     cli_site: str | None = None,
     allow_create: bool = True,
+    dry_run: bool = False,
 ) -> str:
     """
     Resolves the active site ID deterministically.
     If cli_site is provided, validates and returns it.
     Otherwise, presents an interactive numbered menu.
+    Never creates the directory in dry-run mode.
     """
-    site_conf_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1. Direct CLI argument
+    # 1. Direct CLI argument (validated before any directory is created)
     if cli_site:
         clean_site = cli_site.strip()
         if not re.match(r"^[a-zA-Z0-9_-]+$", clean_site):
@@ -42,16 +44,23 @@ def resolve_or_create_site(
                 file=sys.stderr,
             )
             sys.exit(1)
+        if not dry_run:
+            site_conf_dir.mkdir(parents=True, exist_ok=True)
         return clean_site
 
+    if not dry_run:
+        site_conf_dir.mkdir(parents=True, exist_ok=True)
+
     # 2. Collect existing site directories
-    sites: list[str] = sorted(
-        [
-            d.name
-            for d in site_conf_dir.iterdir()
-            if d.is_dir() and not d.name.startswith(".")
-        ]
-    )
+    sites: list[str] = []
+    if site_conf_dir.is_dir():
+        sites = sorted(
+            [
+                d.name
+                for d in site_conf_dir.iterdir()
+                if d.is_dir() and not d.name.startswith(".")
+            ]
+        )
 
     if not sys.stdin.isatty():
         if sites:
@@ -87,9 +96,13 @@ def resolve_or_create_site(
             if 1 <= index <= len(sites):
                 return sites[index - 1]
             elif allow_create and index == create_option_index:
-                new_id = input(
-                    "Enter new site profile ID (e.g. lake, prod-east, lab): "
-                ).strip()
+                try:
+                    new_id = input(
+                        "Enter new site profile ID (e.g. lake, prod-east, lab): "
+                    ).strip()
+                except (EOFError, KeyboardInterrupt):
+                    print("\n[-] Aborted by operator.", file=sys.stderr)
+                    sys.exit(1)
                 if not new_id or not re.match(r"^[a-zA-Z0-9_-]+$", new_id):
                     print(
                         "[-] Error: Invalid site ID. Use alphanumeric, hyphen, or underscore.",
@@ -233,6 +246,29 @@ def generate_secret_token(nbytes: int = 32) -> str:
     return secrets.token_urlsafe(nbytes)
 
 
+def _timestamped_backup(path: Path) -> Path:
+    """Copy ``path`` to a ``<name>.bak.<UTC-timestamp>`` sibling, mode 0600."""
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = path.with_name(f"{path.name}.bak.{ts}")
+    shutil.copy2(path, backup)
+    os.chmod(backup, 0o600)
+    return backup
+
+
+def _atomic_write(path: Path, content: str, mode: int = 0o600) -> None:
+    """Write ``content`` to ``path`` atomically with the given mode.
+
+    Uses a temp file in the same directory + ``os.replace`` so readers never
+    observe a partial file, and the target is never world-readable.
+    """
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
 # ==============================================================================
 # 4. CLI Entry Point
 # ==============================================================================
@@ -279,7 +315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     site_conf_dir: Path = args.site_conf.resolve()
-    site_id = resolve_or_create_site(site_conf_dir, args.site)
+    site_id = resolve_or_create_site(site_conf_dir, args.site, dry_run=args.dry_run)
 
     target_dir = site_conf_dir / site_id
     target_config = target_dir / template_path.name
@@ -289,14 +325,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Run 1: Greenfield Initialization
     if not target_config.exists():
         print(f"[+] Initializing new site profile: {site_id}")
-        target_dir.mkdir(parents=True, exist_ok=True)
 
         domain = args.domain
         if not domain and sys.stdin.isatty():
-            domain = input(
-                f"Domain FQDN (default: {site_id}.dc.paradigm-works.com): "
-            ).strip()
-        domain = domain or f"{site_id}.dc.paradigm-works.com"
+            try:
+                domain = input("Domain FQDN: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\n[-] Aborted by operator: no domain provided.", file=sys.stderr)
+                return 1
+        if not domain:
+            print(
+                "[-] Error: --domain FQDN is required when not running interactively.",
+                file=sys.stderr,
+            )
+            return 1
 
         # Generate secrets
         lfs_secret = generate_secret_token()
@@ -311,8 +353,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         rendered = rendered.replace("{{JWT_SECRET}}", jwt_secret)
 
         if not args.dry_run:
-            target_config.write_text(rendered, encoding="utf-8")
-            os.chmod(target_config, 0o600)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            # Atomic create with mode 0600 from the start: no world-readable
+            # window between write and chmod (no TOCTOU).
+            _atomic_write(target_config, rendered, mode=0o600)
             print(f"[+] Successfully created {target_config}")
             print(f"    Domain:         {domain}")
             print("    Generated keys: LFS_JWT_SECRET, INTERNAL_TOKEN, JWT_SECRET")
@@ -331,7 +375,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if added_secs or added_keys:
         if not args.dry_run:
-            target_config.write_text(merged_text, encoding="utf-8")
+            mode = os.stat(target_config).st_mode & 0o777
+            backup = _timestamped_backup(target_config)
+            _atomic_write(target_config, merged_text, mode=mode)
+            print(f"[+] Backup of previous config written to {backup}")
             print(
                 f"[+] Added {len(added_secs)} missing sections and {len(added_keys)} missing keys to {target_config}"
             )
