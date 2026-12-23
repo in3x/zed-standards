@@ -68,6 +68,10 @@
   1. Exact command syntax and options/flags.
   2. Purpose, behavioral side effects, and required privileges (root vs. user).
   3. Concrete invocation examples.
+- **Zero Hardcoded Infrastructure Numbers & Symbolic Reference Pattern**:
+  - Never put hardcoded real IP addresses, private subnets, or personal server hostnames in documentation unless explicitly instructed.
+  - Always use descriptive symbolic reference names enclosed in angle brackets **`<...>`** (e.g. `<working-vm-host>`, `<truenas-host-ip>`, `<nfs-storage-host>`, `<gateway-ip>`, `<assigned-ip>`).
+  - Angle brackets immediately signal to an operator that a value must be substituted with their local environment's configuration and prevent accidental leakage of private infrastructure topologies.
 - **Principle**: Keep high-level workflows and topology narratives uncluttered while giving operators instant, click-through access to full command mechanics.
 
 ## Skills Discovery Architecture

@@ -91,7 +91,8 @@ The `vm-provisioner` standalone executable (`~/.local/bin/vm-provisioner`) acts 
 
 | Command | Purpose |
 | :--- | :--- |
-| `vm-provisioner create <site> --stream --wait` | Single-command automated pipeline: creates ZFS zvol, streams OS image, uploads ISO, boots VM, and waits for SSH. |
+| `vm-provisioner create <site> [--wait] [--keep-cidata] [--grub-timeout N] [--console-log]` | Automated pipeline: creates disks, uploads image with synchronous task-polling, seeds NoCloud, and boots VM. |
+| `vm-provisioner cleanup-seed <site>` | Hot-unplugs and destroys the ephemeral NoCloud seed disk (`userdevice: 1`) and wipes its VDI from storage. |
 | `vm-provisioner status <site>` | Queries hypervisor live execution state (`running`, `stopped`, or `absent`). |
 | `vm-provisioner destroy <site>` | Stops and removes the VM definition from hypervisor (zvol disk is preserved). |
 | `vm-provisioner stream-image <site>` | Ensures ZFS dataset/zvol exist and streams the verified base image over SSH. |
@@ -109,9 +110,13 @@ The `vm-provisioner` standalone executable (`~/.local/bin/vm-provisioner`) acts 
 2. **Netplan MAC Address Matching:**
    - Netplan v2 configuration matches virtual interfaces strictly by **MAC address** (`match: { macaddress: "..." }`).
    - Never match on predictable kernel interface names (`enp0s3` vs `eth0`), ensuring identical behavior across KVM, Xen, and bare metal.
-3. **Thin-Provisioned Sparse Zvols:**
+3. **Thin-Provisioned Sparse Zvols & Fast Clones:**
    - Always create zvols with `"sparse": true` on TrueNAS SCALE. This saves ~62 GiB of physical pool space per VM while giving the guest its full 64 GiB ceiling.
-4. **Debian Generic Kernel Requirement:**
+   - On XCP-ng, prefer Golden Templates on `TrueNAS-VMs` / local storage; copy-on-write `VM.clone` instantiates child VMs in under 500ms without Wi-Fi transfers.
+4. **Secondary Virtual Disk Seeding (No Optical CD Quirks):**
+   - On XCP-ng, seed data is delivered via secondary disk (`/dev/xvdb`, `userdevice: 1`, `type: Disk`, `unpluggable: True`), avoiding ATAPI emulation bugs and red warnings in XenCenter.
+   - Automatically hot-unplugged and destroyed upon verified boot to wipe bootstrap secrets from storage.
+5. **Debian Generic Kernel Requirement:**
    - Use `debian-12-generic-amd64.raw` (NOT `genericcloud`). The `generic` image includes the SATA AHCI drivers required for KVM CD-ROM drives (`cidata.iso`).
 5. **Pure SSH-Key-Only Security:**
    - By default, set `default_password = ""` and `disable_password_auth = true`.
