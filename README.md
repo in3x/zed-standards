@@ -119,9 +119,9 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
 2. **Sync Project Code to the Target Node**:
    Use target-switch to sync your active working tree from the Dev Host to the target node:
    ```bash
-  cd <project repo>
+   cd <project repo>
    target-switch <debug-host>
-```
+   ```
 
 3. **Execution & The "Changes in WSL" Rule**:
    - **Dev Host, e.g. Ubuntu/WSL**: The single source of truth. All code authoring, configuration adjustments, and version control (`jj`) happen exclusively here.
