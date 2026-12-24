@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,9 +20,10 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 REPO = "jj-vcs/jj"
+USER_AGENT = "dev-bootstrap/jj-install"
 
 
 def log(msg: str) -> None:
@@ -43,18 +45,94 @@ def detect_target_arch() -> str:
     error_exit(f"Unsupported platform/arch: {os.uname().sysname} {machine}")
 
 
-def fetch_latest_tag() -> str:
-    url = f"https://api.github.com/repos/{REPO}/releases/latest"
-    log(f"Checking GitHub for the latest stable Jujutsu release ({url})...")
+def fetch_release_metadata(
+    tag: str | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Fetch release JSON from GitHub API.
+
+    Returns (tag_name, release_data). If tag is None, queries the latest release.
+    If the query fails when a tag is specified, returns (tag, None) so fallbacks
+    can be attempted.
+    """
+    if tag:
+        url = f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"
+    else:
+        url = f"https://api.github.com/repos/{REPO}/releases/latest"
+    log(f"Checking GitHub for release metadata ({url})...")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        tag = data.get("tag_name", "")
+        resolved_tag = data.get("tag_name", "") or (tag or "")
+        return resolved_tag, data
     except (urllib.error.URLError, json.JSONDecodeError, OSError) as e:
-        error_exit(f"Could not retrieve latest release tag from GitHub API: {e}")
-    if not tag:
-        error_exit("Could not retrieve latest release tag from GitHub API.")
+        if tag is None:
+            error_exit(f"Could not retrieve latest release tag from GitHub API: {e}")
+        return tag, None
+
+
+def fetch_latest_tag() -> str:
+    tag, _ = fetch_release_metadata(None)
     return tag
+
+
+def sha256_from_release_data(
+    release_data: dict[str, Any] | None, filename: str
+) -> str | None:
+    """Extract SHA256 digest for filename from GitHub release asset metadata."""
+    if not release_data:
+        return None
+    for asset in release_data.get("assets", []):
+        if asset.get("name") == filename:
+            digest = asset.get("digest") or ""
+            if digest.startswith("sha256:"):
+                val = digest.split(":", 1)[1].strip().lower()
+                if len(val) == 64:
+                    return val
+    return None
+
+
+def fetch_sha256_from_html(tag: str, filename: str) -> str | None:
+    """Scrape SHA256 for filename from GitHub's expanded_assets release HTML.
+
+    Serves as a fallback when the GitHub REST API is rate-limited.
+    """
+    url = f"https://github.com/{REPO}/releases/expanded_assets/{tag}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError):
+        return None
+
+    # Pattern 1: clipboard-copy button with filename in aria-label
+    pattern_aria = (
+        r'aria-label=["\']Copy to clipboard digest for '
+        + re.escape(filename)
+        + r'["\'][^>]*value=["\']sha256:([0-9a-fA-F]{64})["\']'
+    )
+    m = re.search(pattern_aria, html)
+    if m:
+        return m.group(1).lower()
+
+    # Pattern 2: clipboard-copy button with value before aria-label
+    pattern_val_first = (
+        r'<clipboard-copy[^>]*value=["\']sha256:([0-9a-fA-F]{64})["\'][^>]*aria-label=["\']Copy to clipboard digest for '
+        + re.escape(filename)
+        + r'["\']'
+    )
+    m = re.search(pattern_val_first, html)
+    if m:
+        return m.group(1).lower()
+
+    # Pattern 3: filename followed by sha256 in surrounding markup
+    m = re.search(
+        re.escape(filename) + r'[\s\S]*?value=["\']sha256:([0-9a-fA-F]{64})["\']', html
+    )
+    if m:
+        return m.group(1).lower()
+
+    return None
 
 
 def current_version(bin_path: Path) -> str | None:
@@ -81,8 +159,9 @@ def current_version(bin_path: Path) -> str | None:
 
 def download(url: str, dest: Path) -> None:
     log(f"Downloading {url} ...")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=120) as resp, open(dest, "wb") as f:
+        with urllib.request.urlopen(req, timeout=120) as resp, open(dest, "wb") as f:
             shutil.copyfileobj(resp, f)
     except (urllib.error.URLError, OSError) as e:
         error_exit(f"Failed to download {url}: {e}")
@@ -90,8 +169,9 @@ def download(url: str, dest: Path) -> None:
 
 def fetch_optional(url: str, dest: Path) -> bool:
     """Best-effort download; returns False instead of exiting on failure."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp, open(dest, "wb") as f:
+        with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as f:
             shutil.copyfileobj(resp, f)
         return True
     except (urllib.error.URLError, OSError):
@@ -106,27 +186,64 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def expected_sha256(tag: str, filename: str, work: Path) -> str:
-    """Fetch the official SHA256 for filename from the release assets.
+def expected_sha256(
+    tag: str,
+    filename: str,
+    work: Path,
+    release_data: dict[str, Any] | None = None,
+) -> str:
+    """Fetch the official SHA256 for filename.
 
-    Prefers the release ``checksums.txt`` manifest; falls back to the per-asset
-    ``<filename>.sha256`` file. Refuses (exits) if no checksum can be obtained.
+    Attempts resolution in order:
+    1. GitHub REST API asset digest metadata (native SHA256).
+    2. GitHub releases expanded_assets HTML (UI clipboard-copy digest).
+    3. Release checksums.txt manifest (legacy).
+    4. Per-asset <filename>.sha256 file (legacy).
+
+    Refuses (exits) if no checksum can be obtained.
     """
+    # 1. GitHub API release asset digest
+    digest = sha256_from_release_data(release_data, filename)
+    if digest:
+        log(f"Verified SHA256 source: GitHub release metadata ({digest[:16]}...)")
+        return digest
+
+    if release_data is None:
+        _, data = fetch_release_metadata(tag)
+        digest = sha256_from_release_data(data, filename)
+        if digest:
+            log(f"Verified SHA256 source: GitHub release metadata ({digest[:16]}...)")
+            return digest
+
+    # 2. GitHub HTML expanded_assets
+    log("Checking GitHub release HTML for asset digest...")
+    html_digest = fetch_sha256_from_html(tag, filename)
+    if html_digest:
+        log(f"Verified SHA256 source: GitHub release HTML ({html_digest[:16]}...)")
+        return html_digest
+
+    # 3. Legacy checksums.txt manifest
     base = f"https://github.com/{REPO}/releases/download/{tag}"
     manifest = work / "checksums.txt"
     if fetch_optional(f"{base}/checksums.txt", manifest):
         for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
             parts = line.split()
             if len(parts) >= 2 and parts[-1].lstrip("*") == filename:
+                log("Verified SHA256 source: checksums.txt manifest")
                 return parts[0].lower()
+
+    # 4. Legacy per-asset .sha256 file
     asset = work / f"{filename}.sha256"
     if fetch_optional(f"{base}/{filename}.sha256", asset):
         first = asset.read_text(encoding="utf-8", errors="replace").split()
         if first and len(first[0]) == 64:
+            log(f"Verified SHA256 source: {filename}.sha256 file")
             return first[0].lower()
+
     error_exit(
         f"Could not fetch an official SHA256 checksum for {filename} "
-        f"(tried checksums.txt and {filename}.sha256); refusing to install an unverified binary."
+        f"(tried GitHub API digest, release HTML, checksums.txt, and {filename}.sha256); "
+        f"refusing to install an unverified binary."
     )
 
 
@@ -188,13 +305,14 @@ def main() -> int:
     target_bin = target_dir / "jj"
 
     # Resolve version to install
+    release_data = None
     if args.version:
         target_tag = (
             args.version if args.version.startswith("v") else f"v{args.version}"
         )
         log(f"Requested version: {target_tag}")
     else:
-        target_tag = fetch_latest_tag()
+        target_tag, release_data = fetch_release_metadata(None)
         log(f"Latest release found: {target_tag}")
 
     target_ver = target_tag.lstrip("v")
@@ -220,7 +338,9 @@ def main() -> int:
 
         # Integrity: verify the archive against the release's official checksum
         # before extracting or installing anything.
-        expected = expected_sha256(target_tag, filename, work)
+        expected = expected_sha256(
+            target_tag, filename, work, release_data=release_data
+        )
         actual = sha256_file(archive)
         if actual != expected:
             error_exit(
