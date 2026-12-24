@@ -117,13 +117,11 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
    ```
 
 2. **Sync Project Code to the Target Node**:
-   Directly sync your active working tree from the Dev Host to the target node:
+   Use target-switch to sync your active working tree from the Dev Host to the target node:
    ```bash
-   rsync -avz --delete \
-       --exclude='.git' \
-       --exclude='.jj' \
-       ~/Projects/my-app/ target-node:~/Projects/my-app/
-   ```
+  cd <project repo>
+   target-switch <debug-host>
+```
 
 3. **Execution & The "Changes in WSL" Rule**:
    - **Dev Host, e.g. Ubuntu/WSL**: The single source of truth. All code authoring, configuration adjustments, and version control (`jj`) happen exclusively here.
@@ -135,13 +133,13 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
 
    ```bash
    # Switch active target to monk8 and sync main bookmark
-   ~/Projects/zed-standards/admin/target-switch.sh <target>
+   target-switch.sh <target>
 
    # Switch to lake and sync a specific feature bookmark
-   ~/Projects/zed-standards/admin/target-switch.sh <target> -b feature-auth
+   target-switch.sh <target> -b feature-auth
 
    # Interactive menu fallback (selects from ~/.ssh/config)
-   ~/Projects/zed-standards/admin/target-switch.sh
+   target-switch.sh
    ```
 
 ---

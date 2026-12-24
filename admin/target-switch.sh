@@ -367,6 +367,7 @@ if [[ "$REMOTE_REPO_READY" == "no" ]]; then
     # Determine remote git store
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
     if ssh_target "[ -d ${REMOTE_PATH_Q}/.git ]"; then
+        ssh_target "cd $REMOTE_PATH_Q && git config receive.denyCurrentBranch ignore"
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
@@ -392,6 +393,7 @@ else
     echo "[*] Warm Switch: Updating 'target' remote pointer in WSL..."
     REMOTE_GIT_PATH="${REMOTE_PATH}/.jj/repo/store/git"
     if ssh_target "[ -d ${REMOTE_PATH_Q}/.git ]"; then
+        ssh_target "cd $REMOTE_PATH_Q && git config receive.denyCurrentBranch ignore"
         REMOTE_GIT_PATH="${REMOTE_PATH}/.git"
     fi
     REMOTE_GIT_URL="ssh://${SSH_TARGET}${REMOTE_GIT_PATH}"
