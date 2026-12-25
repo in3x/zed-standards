@@ -17,7 +17,7 @@ Switches the active test target host, configures the 'target' remote in Jujutsu,
 synchronizes the workspace, and cryptographically verifies the remote commit tree.
 
 Arguments:
-  TARGET_HOST           SSH hostname, alias, or user@host (e.g., eric@lake, monk8).
+  TARGET_HOST           SSH hostname, alias, or user@host (e.g., <user>@<host>, <host>).
                         If omitted, presents an interactive menu from ~/.ssh/config.
 
 Options:
@@ -30,11 +30,11 @@ Options:
   -h, --help            Show this help message.
 
 Examples:
-  $(basename "$0") --current               # Show currently active target
-  $(basename "$0") monk8                   # Switch active target to monk8
-  $(basename "$0") eric@lake               # Switch to lake explicitly as user eric
-  $(basename "$0") -u eric pond -b test    # Switch to pond as eric with test bookmark
-  $(basename "$0")                        # Interactive host menu
+  $(basename "$0") --current                          # Show currently active target
+  $(basename "$0") <target-host>                      # Switch active target to <target-host>
+  $(basename "$0") <user>@<target-host>               # Switch to target explicitly as user
+  $(basename "$0") -u <user> <target-host> -b test    # Switch with test bookmark
+  $(basename "$0")                                    # Interactive host menu
 EOF
 }
 

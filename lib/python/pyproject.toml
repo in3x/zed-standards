@@ -7,7 +7,7 @@ name = "dev-bootstrap"
 version = "0.2.0"
 description = "Zed Standards & Developer Platform Library"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Eric", email = "eric@in3x.io" }]
 

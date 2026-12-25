@@ -85,7 +85,9 @@ class TestDocsContract(unittest.TestCase):
                 path.read_text(encoding="utf-8").splitlines(), start=1
             ):
                 if PRIVATE_INFRA_RE.search(line):
-                    hits.append(f"{path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+                    hits.append(
+                        f"{path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}"
+                    )
         self.assertEqual(hits, [])
 
     def test_no_stale_installer_names(self):
@@ -109,7 +111,9 @@ class TestDocsContract(unittest.TestCase):
         skill_files = sorted(SKILLS_DIR.glob("*/SKILL.md"))
         self.assertTrue(skill_files, "expected skills/*/SKILL.md files")
         for skill_file in skill_files:
-            count = len(FRONTMATTER_NAME_RE.findall(skill_file.read_text(encoding="utf-8")))
+            count = len(
+                FRONTMATTER_NAME_RE.findall(skill_file.read_text(encoding="utf-8"))
+            )
             self.assertEqual(
                 count,
                 1,

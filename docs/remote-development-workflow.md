@@ -33,7 +33,7 @@ Jujutsu automatically tracks working tree edits. If you test or tweak code on a 
 ### Solution: Direct Peer-to-Peer SSH Remotes & The Floating `target` Pattern
 Rather than using GitHub as a slow relay for debugging loops, connect WSL directly to the remote repository.
 
-Instead of manually managing static remotes for each test machine (`lake`, `pond`, `monk8`), use the `target-switch` utility to manage a single, floating **`target`** remote per project:
+Instead of manually managing static remotes for each test machine (`<test-node-a>`, `<test-node-b>`), use the `target-switch` utility to manage a single, floating **`target`** remote per project:
 
 ```bash
 # Inside any project repository on WSL:
@@ -44,8 +44,8 @@ target-switch --current    # Query currently active target for this repository
 
 #### Per-Repository Isolation (Parallel Multi-Target Testing)
 Because Git and Jujutsu remotes are stored strictly inside each repository's private configuration (`<project>/.jj/repo/store/git/config`), `target-switch` is **completely scoped to the active workspace**:
-* You can test **Project A** (`systemd-lic-server`) on **`monk8`** in Terminal 1.
-* Simultaneously test **Project B** (`gitea-config`) on **`lake`** in Terminal 2.
+* You can test **Project A** (`systemd-lic-server`) on **`<test-node-a>`** in Terminal 1.
+* Simultaneously test **Project B** (`gitea-config`) on **`<test-node-b>`** in Terminal 2.
 * Each project tracks its own independent target machine with zero crosstalk or shared state leakage.
 
 Now WSL can inspect and interact with the remote node's working copy directly:

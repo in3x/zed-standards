@@ -132,14 +132,14 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
    When testing across multiple remote systems, managing separate JJ remotes creates friction. The `target-switch.sh` tool manages a single floating **`target`** remote in Jujutsu, automates host bootstrap, and cryptographically verifies the remote tree.
 
    ```bash
-   # Switch active target to monk8 and sync main bookmark
-   target-switch.sh <target>
+   # Switch active target to <target-host> and sync main bookmark
+   target-switch <target-host>
 
-   # Switch to lake and sync a specific feature bookmark
-   target-switch.sh <target> -b feature-auth
+   # Switch to <target-host> and sync a specific feature bookmark
+   target-switch <target-host> -b feature-auth
 
    # Interactive menu fallback (selects from ~/.ssh/config)
-   target-switch.sh
+   target-switch
    ```
 
 ---
@@ -228,6 +228,7 @@ Manages the floating `target` remote for Jujutsu (`jj`), switches test hosts, sy
 | `-b, --bookmark <NAME>` | Tracking bookmark to push and synchronize (default: `main`). |
 | `-p, --project <PATH>`  | Local project repository path (default: current directory). |
 | `-u, --user <USER>`     | Remote SSH username override. |
+| `-r, --remote-dir <DIR>`| Custom remote base directory override. |
 | `--no-nag`              | Skip workstation tool update checks. |
 | `-h, --help`            | Show usage help. |
 
@@ -250,8 +251,51 @@ bash ~/Projects/zed-standards/admin/host-bootstrap.sh [OPTIONS] [JJ_OPTIONS]
 
 ---
 
+### `site-profile` (Global CLI)
+Manages external site profiles and secrets under `~/.config/<project>/` with automatic repository root discovery, interactive menus, schema validation, and legacy in-repo migration support.
+
+**Usage:**
+```bash
+site-profile [OPTIONS] [SITE]
+```
+
+**Options & Flags:**
+| Option | Description |
+| :--- | :--- |
+| `[SITE]` | Target site identifier for initialization or Run N merge. |
+| `-p, --path [SITE]` | Print active filesystem paths for the current repository and site. |
+| `-l, --list` | List existing configured site profiles. |
+| `-v, --validate [SITE]` | Validate profile syntax, template completeness, and `0600` file permissions. |
+| `-s, --secrets [SITE]` | Open and edit external secrets (`~/.config/<project>/secrets/<site>.toml`) in `$EDITOR`. |
+| `-m, --migrate [SITE]` | Migrate legacy in-repo `site-conf/` profiles and tokens to XDG `~/.config/<project>/`. |
+| `-b, --backup [DIR]` | Back up XDG profiles and secrets to a timestamped `0600` tar.gz archive. |
+| `-r, --restore <FILE>` | Restore profiles and secrets from a backup archive. |
+| `-t, --template <PATH>` | Explicit template file path override. |
+| `--site-conf <DIR>` | Explicit site configuration directory override. |
+| `--secrets-file <PATH>` | Explicit secrets file path override. |
+| `-h, --help` | Show usage help. |
+
+---
+
+### `admin/fleet-audit.py`
+Audits projects in `~/Projects` for compliance with Zed Engineering Standards (symlinked skills, external XDG site configurations, zero in-repo secrets, and global `site-profile` usage).
+
+**Usage:**
+```bash
+./admin/fleet-audit.py [OPTIONS]
+```
+
+**Options & Flags:**
+| Option | Description |
+| :--- | :--- |
+| `--dir <DIR>` | Parent directory containing project checkouts to audit (default: `/home/eric/Projects`). |
+| `--reminder, --guide` | Print the copy-paste modernization prompt for low-powered LLMs instead of scanning. |
+| `-h, --help` | Show usage help. |
+
+---
+
 ### `admin/jj-install.py`
-A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, and checks installed binary versions before downloading.
+A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the GitHub API for releases, detects CPU architecture, cryptographically verifies archive integrity against GitHub release asset digests or checksum manifests, and performs atomic binary replacement.
 
 **Usage:**
 ```bash
@@ -277,8 +321,8 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
    - **Root/System**: Executables to `/opt/<project>/bin`, configs to `/etc/<project>/`.
    - **User Mode**: Executables to `~/.local/bin`, configs to `~/.config/<project>/`.
 4. **Transparent Dotfile Management**: Never modify `~/.bashrc` silently. Always explain what, why, and how it benefits the user before prompting for confirmation to wire up `~/.bashrc.d`.
-5. **Two-Stage Config Lifecycle**: Upstream `conf/` templates merge non-destructively into `site-conf/<site>/` via site-profile tools, which in turn deploy to system targets via deploy tools.
-6. **Lean Invariants in `AGENTS.md` + On-Demand Skill Bundles**: Universal invariants are kept lean in `AGENTS.md` to conserve context window tokens, while specialized skills bundle complete, executable packaging recipes (`build-zipapp.sh`, `site-profile.sh`, clean-slate testing runbooks) summoned strictly on demand.
+5. **Zero-Secret XDG Config Architecture**: Upstream `conf/` templates merge non-destructively into external XDG profiles (`~/.config/<project>/site-conf/<site>/`) via the global `site-profile` utility. Concrete secrets never enter the repository.
+6. **Lean Invariants in `AGENTS.md` + On-Demand Skill Bundles**: Universal invariants are kept lean in `AGENTS.md` to conserve context window tokens, while specialized skills bundle complete, executable packaging recipes (`build-zipapp.sh`, clean-slate testing runbooks) summoned strictly on demand.
 7. **Deferred Technical Debt Tracking (`PROBLEMS-FOR-FUTURE-ME.md`)**: Repositories maintain an explicit, top-level dated log (`PROBLEMS-FOR-FUTURE-ME.md`) capturing intentional technical debt, transition workarounds, and future cleanup triggers directly alongside the codebase.
 8. **Workstation Dependency Auditing (`admin/dependencies.sh`)**: Maintains a strict boundary between target runtime artifacts (zero-dependency, stdlib only) and workstation developer tooling (managed user-mode tools: `tomlkit`, `ruff`, `jj`, `xorriso`).
 
@@ -292,10 +336,16 @@ zed-standards/
 ├── install.py                 # Primary linker script (Python stdlib, executable)
 ├── admin/
 │   ├── dependencies.sh        # Workstation & platform dependency auditor & user installer
+│   ├── fleet-audit.py         # Multi-project standards compliance auditor (Python)
+│   ├── fleet-audit.sh         # Shell runner for fleet-audit.py
 │   ├── jj-install.py          # Jujutsu (jj) installer & auto-upgrader (Python)
 │   ├── target-switch.sh       # Multi-host target switcher & floating remote synchronizer
 │   └── host-bootstrap.sh      # Host bootstrap script (installs jj, ~/.bashrc.d, dev-bootstrap)
 ├── to-be-deleted/             # Legacy shell scripts staged for retirement
+├── templates/                 # Reference wrappers and boilerplates for project onboarding
+│   └── admin/
+│       ├── site-profile.py    # Reference migration runner
+│       └── site-profile.sh    # Reference shell wrapper
 ├── lib/                       # Shared platform libraries
 │   ├── sh/                    # Pure Bash library (symlinked to ~/.local/lib/dev-bootstrap)
 │   │   ├── lib-common.sh      # Loader for all platform primitives

@@ -315,9 +315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not secret:
             if sys.stdin.isatty():
                 try:
-                    secret = getpass.getpass(
-                        f"Enter the {args.label} to verify: "
-                    )
+                    secret = getpass.getpass(f"Enter the {args.label} to verify: ")
                 except (EOFError, KeyboardInterrupt):
                     print("\n[-] Aborted by operator.", file=sys.stderr)
                     return 1

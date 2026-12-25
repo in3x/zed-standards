@@ -21,7 +21,7 @@
 - **Single-Purpose Scripts**: Keep one script to one function (or very closely related functions).
 - **Separation of Concerns**:
   1. **Application / Runtime Scripts**: Executables that perform the operational work of the package (`scripts/`).
-  2. **Management / Admin Scripts**: Tools for deployment, site profile management, and host upgrades (`admin/`, e.g., `site-profile.sh`, `site-profile.py`).
+  2. **Management / Admin Scripts**: Tools for deployment, host bootstrap, and multi-environment orchestration (`admin/`, e.g., `deploy.sh`, `host-bootstrap.sh`, `target-switch.sh`).
 - **Script Naming**: Strictly `<app>-<function>.sh` or `<app>-<function>.py`.
 - **Dynamic Repository Root**:
   - Bash:
@@ -88,7 +88,7 @@
 Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:
 
 - **Site Configuration & Multi-Environment Profiles:**
-  Adhere to the [`site-conf-pattern`](.agents/skills/site-conf-pattern/SKILL.md) skill. Enforces zero-magic deterministic site selection (CLI argument `$1` first, interactive menu fallback; no environment variables or hostname guessing) and the two-stage lifecycle (`conf/` upstream templates -> `site-conf/<site>/` concrete profiles -> target deployment).
+  Adhere to the [`site-conf-pattern`](.agents/skills/site-conf-pattern/SKILL.md) skill. Enforces zero-secret repositories, global `site-profile` CLI usage, external XDG configurations (`~/.config/<project>/`), and zero-magic deterministic site selection (CLI argument `$1` first, interactive menu fallback; no environment variables or hostname guessing).
 - **Package Scaffolding, Packaging & Installation:**
   Adhere to the [`package-scaffolding`](.agents/skills/package-scaffolding/SKILL.md) skill. Enforces the self-contained `/opt/<project>/` root hierarchy with `/usr/local/bin` symlinks for system mode, `~/.local/` for user mode, and bundles the standalone `build-zipapp.sh` script (with Python standard library import guard) and install/uninstall runners.
 - **Operational Scripting & PATH Wire-Up:**

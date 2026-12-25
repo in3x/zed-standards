@@ -2,7 +2,7 @@
 """
 Jujutsu (jj) Install & Upgrade Script (Python implementation)
 Fetches the latest (or specified) release of Jujutsu from GitHub.
-Mirrors admin/jj-install.sh; the Bash script remains the reference.
+Verifies cryptographic SHA256 integrity and performs atomic installation.
 """
 
 from __future__ import annotations
