@@ -267,7 +267,12 @@ def link_lib_only() -> int:
 
 
 def link_global() -> int:
-    xdg_config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    raw_xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    xdg_config = (
+        Path(raw_xdg).expanduser().resolve() if raw_xdg else (Path.home() / ".config")
+    )
+    xdg_config.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(xdg_config, 0o700)
     zed_config_dir = xdg_config / "zed"
     zed_skills_dir = Path.home() / ".agents" / "skills"
 

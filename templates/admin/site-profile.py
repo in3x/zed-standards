@@ -1,39 +1,125 @@
 #!/usr/bin/env python3
-"""Manage external XDG site profiles and secrets using only the stdlib."""
+"""Universal Site Profile Manager with auto-discovery and XDG support.
+
+Auto-discovers repository root, project name, and templates from the current
+working directory. Manages external site profiles and secrets under
+~/.config/<project>/ using only the Python standard library (3.11+).
+"""
+
+from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parent
-if REPO_ROOT.name == "templates":
-    # Also allow this reference template to run directly from templates/admin/.
-    REPO_ROOT = REPO_ROOT.parent
-PROJECT = REPO_ROOT.name
-TEMPLATE_ROOT = REPO_ROOT / "conf"
-LOCAL_PROFILE_ROOT = REPO_ROOT / "site-conf"
-XDG_ROOT = Path.home() / ".config" / PROJECT
-XDG_PROFILE_ROOT = XDG_ROOT / "site-conf"
-SECRETS_ROOT = XDG_ROOT / "secrets"
-SECRET_TEMPLATE = TEMPLATE_ROOT / "secrets.toml"
-TEXT_SUFFIXES = {".conf", ".cfg", ".ini", ".toml"}
-TOML_SUFFIXES = {".conf", ".toml"}
-SITE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-SENSITIVE_MARKERS = (
-    "password",
-    "passwd",
-    "token",
-    "secret",
-    "api_key",
-    "apikey",
-    "private_key",
-)
+# ==============================================================================
+# Auto-Discovery: Repository Root & Project Name
+# ==============================================================================
+
+
+def find_repo_root(start: Path | None = None) -> Path:
+    """Walk up from start (default: cwd) to find the project root.
+
+    The project root is the first directory containing .git, .jj, or conf/.
+    """
+    current = (start or Path.cwd()).resolve()
+    for parent in [current, *current.parents]:
+        if (parent / ".git").exists() or (parent / ".jj").exists():
+            return parent
+        if (parent / "conf").is_dir():
+            return parent
+    raise UserError(
+        f"Could not find repository root from {current}. "
+        "Expected .git, .jj, or conf/ in a parent directory."
+    )
+
+
+def discover_project_name(repo_root: Path) -> str:
+    """Infer project name from the repository root directory name."""
+    return repo_root.name
+
+
+def discover_template(repo_root: Path, project: str) -> Path:
+    """Auto-discover one canonical, non-secret template in conf/.
+
+    Priority:
+    1. <project>.conf
+    2. <project>.ini
+    3. app.ini / app.conf
+    4. First non-secrets file in conf/
+    """
+    conf_dir = repo_root / "conf"
+    if not conf_dir.is_dir():
+        raise UserError(f"Template directory not found: {conf_dir}")
+
+    candidates = [
+        conf_dir / f"{project}.conf",
+        conf_dir / f"{project}.ini",
+        conf_dir / "app.ini",
+        conf_dir / "app.conf",
+    ]
+    for candidate in candidates:
+        if (
+            candidate.is_file()
+            and not candidate.is_symlink()
+            and not is_secret_template(candidate, project)
+        ):
+            return candidate
+
+    for path in sorted(conf_dir.iterdir()):
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and not is_secret_template(path, project)
+        ):
+            return path
+
+    raise UserError(f"No suitable template found in {conf_dir}")
+
+
+# ==============================================================================
+# XDG Path Resolution
+# ==============================================================================
+
+
+def get_xdg_config_home() -> Path:
+    """Return $XDG_CONFIG_HOME if set and non-empty, otherwise ~/.config."""
+    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return Path.home() / ".config"
+
+
+def resolve_xdg_root(project: str) -> Path:
+    """Return $XDG_CONFIG_HOME/<project>/ (defaults to ~/.config/<project>/)."""
+    return get_xdg_config_home() / project
+
+
+def resolve_profile_root(repo_root: Path, project: str) -> Path:
+    """Primary profile root: ~/.config/<project>/site-conf/"""
+    return resolve_xdg_root(project) / "site-conf"
+
+
+def resolve_secrets_root(project: str) -> Path:
+    """Primary secrets root: ~/.config/<project>/secrets/"""
+    return resolve_xdg_root(project) / "secrets"
+
+
+def resolve_legacy_profile_root(repo_root: Path) -> Path:
+    """Legacy fallback: <repo_root>/site-conf/"""
+    return repo_root / "site-conf"
+
+
+# ==============================================================================
+# Security Helpers
+# ==============================================================================
 
 
 class UserError(Exception):
@@ -44,15 +130,25 @@ def mode_of(path: Path) -> int:
     return path.stat().st_mode & 0o777
 
 
-def ensure_external_path(path: Path, description: str) -> None:
-    resolved = path.expanduser().resolve()
-    if resolved.is_relative_to(REPO_ROOT.resolve()):
-        raise UserError(f"{description} must be outside the repository: {path}")
-
-
 def ensure_dir(path: Path, mode: int) -> None:
     if path.is_symlink():
         raise UserError(f"Refusing to follow symlinked directory: {path}")
+    base_config = get_xdg_config_home()
+    if not base_config.exists() and (
+        base_config == path or base_config in path.parents
+    ):
+        base_config.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(base_config, 0o700)
+    if base_config in path.parents:
+        try:
+            rel = path.relative_to(base_config)
+            if rel.parts:
+                project_dir = base_config / rel.parts[0]
+                if not project_dir.exists():
+                    project_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    os.chmod(project_dir, 0o700)
+        except ValueError:
+            pass
     path.mkdir(parents=True, exist_ok=True, mode=mode)
     if not path.is_dir():
         raise UserError(f"Not a directory: {path}")
@@ -89,11 +185,6 @@ def atomic_write(path: Path, text: str, mode: int) -> None:
 
 def backup_file(path: Path, external_dir: Path | None = None) -> Path:
     directory = external_dir or path.parent
-    if external_dir is not None:
-        ensure_external_path(external_dir, "Secret backup directory")
-        if external_dir == SECRETS_ROOT:
-            ensure_dir(XDG_ROOT, 0o700)
-        ensure_dir(external_dir, 0o700)
     descriptor, backup_name = tempfile.mkstemp(
         dir=directory, prefix=f"{path.name}.bak-", suffix=""
     )
@@ -110,57 +201,46 @@ def backup_file(path: Path, external_dir: Path | None = None) -> Path:
 
 
 def validate_site_name(site: str) -> str:
-    if not site or any(character not in SITE_CHARS for character in site):
+    if not site or not re.match(r"^[a-zA-Z0-9_-]+$", site):
         raise UserError(
             f"Invalid site ID {site!r}; use only ASCII letters, digits, '_' or '-'."
         )
     return site
 
 
-def profile_roots(explicit_root: Path | None) -> list[Path]:
-    roots = [explicit_root.expanduser()] if explicit_root else []
-    roots.extend((XDG_PROFILE_ROOT, LOCAL_PROFILE_ROOT))
-    return list(dict.fromkeys(roots))
+# ==============================================================================
+# Site Resolution
+# ==============================================================================
 
 
-def find_profile(
-    site: str, explicit_root: Path | None, required: bool = True
-) -> Path | None:
-    for root in profile_roots(explicit_root):
-        if root.is_symlink():
-            raise UserError(f"Refusing to follow symlinked profile root: {root}")
+def available_sites(profile_root: Path, legacy_root: Path) -> list[str]:
+    sites: dict[str, None] = {}
+    for root in (profile_root, legacy_root):
+        if not root.is_dir():
+            continue
+        for candidate in root.iterdir():
+            if candidate.is_dir() and not candidate.is_symlink():
+                sites.setdefault(candidate.name, None)
+    return sorted(sites)
+
+
+def find_profile(site: str, profile_root: Path, legacy_root: Path) -> Path | None:
+    for root in (profile_root, legacy_root):
         candidate = root / site
         if candidate.is_symlink():
             raise UserError(f"Refusing to follow symlinked profile: {candidate}")
         if candidate.is_dir():
             return candidate
-    if required:
-        raise UserError(f"Site profile {site!r} was not found in any profile root.")
     return None
 
 
-def available_sites(explicit_root: Path | None) -> list[str]:
-    sites: dict[str, None] = {}
-    for root in profile_roots(explicit_root):
-        if root.is_symlink():
-            raise UserError(f"Refusing to follow symlinked profile root: {root}")
-        if not root.is_dir():
-            continue
-        for candidate in root.iterdir():
-            if candidate.is_symlink():
-                raise UserError(f"Refusing to follow symlinked profile: {candidate}")
-            if candidate.is_dir():
-                sites.setdefault(candidate.name, None)
-    return sorted(sites)
-
-
 def resolve_site(
-    cli_site: str | None, explicit_root: Path | None, allow_create: bool
+    cli_site: str | None, profile_root: Path, legacy_root: Path, allow_create: bool
 ) -> str:
     if cli_site:
         return validate_site_name(cli_site)
 
-    sites = available_sites(explicit_root)
+    sites = available_sites(profile_root, legacy_root)
     if not sys.stdin.isatty():
         raise UserError("A site argument is required in a non-interactive environment.")
 
@@ -175,65 +255,83 @@ def resolve_site(
     print("Select a site profile:", file=sys.stderr)
     for index, site in enumerate(sites, start=1):
         print(f"  {index}) {site}", file=sys.stderr)
+    create_idx = len(sites) + 1
+    if allow_create:
+        print(f"  {create_idx}) [Create new profile]", file=sys.stderr)
+
     while True:
         try:
-            choice = input(f"Selection [1-{len(sites)}]: ").strip()
+            choice = input(
+                f"Selection [1-{create_idx if allow_create else len(sites)}]: "
+            ).strip()
             selected = int(choice)
             if 1 <= selected <= len(sites):
                 return sites[selected - 1]
+            if allow_create and selected == create_idx:
+                return validate_site_name(input("New site profile name: ").strip())
         except (ValueError, EOFError, KeyboardInterrupt) as error:
             raise UserError("Invalid or cancelled site selection.") from error
         print("[-] Invalid selection; enter a listed number.", file=sys.stderr)
 
 
-def is_secret_template(path: Path) -> bool:
+# ==============================================================================
+# Template Discovery & Profile Initialization
+# ==============================================================================
+
+
+def is_secret_template(path: Path, project: str) -> bool:
     return path.name in {
         "secrets.toml",
         "secrets.toml.example",
-        f"{PROJECT}-secrets.toml",
+        f"{project}-secrets.toml",
     }
 
 
-def profile_templates() -> list[Path]:
-    if TEMPLATE_ROOT.is_symlink():
-        raise UserError(
-            f"Refusing to follow symlinked template directory: {TEMPLATE_ROOT}"
-        )
-    if not TEMPLATE_ROOT.is_dir():
-        raise UserError(f"Upstream template directory not found: {TEMPLATE_ROOT}")
-    templates = [
-        path
-        for path in sorted(TEMPLATE_ROOT.iterdir())
-        if path.is_file() and not path.is_symlink() and not is_secret_template(path)
-    ]
-    if not templates:
-        raise UserError(f"No non-secret templates found in {TEMPLATE_ROOT}")
-    return templates
+def profile_templates(
+    repo_root: Path, project: str, template_override: Path | None = None
+) -> list[Path]:
+    """Return the explicit template or the single auto-discovered template."""
+    if template_override is not None:
+        template = Path(os.path.abspath(template_override.expanduser()))
+        if template.is_symlink() or not template.is_file():
+            raise UserError(f"Template is not a regular file: {template}")
+        if is_secret_template(template, project):
+            raise UserError(
+                f"Refusing to use a secrets file as a profile template: {template}"
+            )
+        return [template]
+    return [discover_template(repo_root, project)]
 
 
-def secret_path(site: str, explicit_file: Path | None) -> Path:
-    path = (
-        explicit_file.expanduser() if explicit_file else SECRETS_ROOT / f"{site}.toml"
-    )
-    ensure_external_path(path, "Secret file")
-    return path
+def secret_template_path(repo_root: Path, project: str) -> Path | None:
+    conf_dir = repo_root / "conf"
+    for name in ("secrets.toml", f"{project}-secrets.toml"):
+        candidate = conf_dir / name
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
 
 
-def ensure_secret_parent(path: Path) -> None:
-    if path.parent == SECRETS_ROOT:
-        ensure_dir(XDG_ROOT, 0o700)
-    ensure_dir(path.parent, 0o700)
-
-
-def ensure_secret_file(site: str, explicit_file: Path | None) -> Path:
-    path = secret_path(site, explicit_file)
-    ensure_secret_parent(path)
+def ensure_secret_file(
+    site: str,
+    secrets_root: Path,
+    repo_root: Path,
+    project: str,
+    secret_file: Path | None = None,
+) -> Path:
+    xdg_root = resolve_xdg_root(project)
+    ensure_dir(xdg_root, 0o700)
+    path = secret_file or secrets_root / f"{site}.toml"
     if path.is_symlink():
         raise UserError(f"Refusing to follow symlinked secret file: {path}")
+    if path.resolve().is_relative_to(repo_root.resolve()):
+        raise UserError(f"Secrets must be stored outside the repository: {path}")
+    ensure_dir(path.parent, 0o700)
     if not path.exists():
+        template = secret_template_path(repo_root, project)
         data = (
-            SECRET_TEMPLATE.read_bytes()
-            if SECRET_TEMPLATE.is_file()
+            template.read_bytes()
+            if template
             else b"# Add site credentials as TOML key/value pairs.\n"
         )
         secure_write(path, data, 0o600)
@@ -245,20 +343,30 @@ def ensure_secret_file(site: str, explicit_file: Path | None) -> Path:
 
 
 def initialize_profile(
-    site: str, explicit_root: Path | None, explicit_secret: Path | None
+    site: str,
+    repo_root: Path,
+    project: str,
+    profile_root: Path,
+    secrets_root: Path,
+    template_override: Path | None = None,
+    secret_file: Path | None = None,
 ) -> None:
-    root = explicit_root.expanduser() if explicit_root else XDG_PROFILE_ROOT
-    ensure_external_path(root, "New profile root")
-    if not explicit_root:
-        ensure_dir(XDG_ROOT, 0o700)
-    destination = root / site
+    xdg_root = resolve_xdg_root(project)
+    ensure_dir(xdg_root, 0o700)
+    ensure_dir(profile_root, 0o755)
+    destination = profile_root / site
     ensure_dir(destination, 0o755)
-    for template in profile_templates():
+    for template in profile_templates(repo_root, project, template_override):
         target = destination / template.name
         secure_write(target, template.read_bytes(), 0o644)
         print(f"[+] Initialized: {target}")
-    ensure_secret_file(site, explicit_secret)
+    ensure_secret_file(site, secrets_root, repo_root, project, secret_file)
     print(f"[+] New site profile {site!r} created outside the repository.")
+
+
+# ==============================================================================
+# Comment-Preserving Merge Engine
+# ==============================================================================
 
 
 def section_of(line: str) -> str | None:
@@ -331,7 +439,7 @@ def insertion_index(lines: list[str], section: str | None) -> int:
 
 
 def merge_text(template_text: str, site_text: str) -> tuple[str, list[str]]:
-    """Add missing TOML keys/sections while preserving all existing site lines."""
+    """Add missing TOML/INI keys/sections while preserving all existing site lines."""
     template_blocks = split_blocks(template_text.splitlines())
     site_blocks = split_blocks(site_text.splitlines())
     site_keys = block_keys(site_blocks)
@@ -368,8 +476,42 @@ def merge_text(template_text: str, site_text: str) -> tuple[str, list[str]]:
     return "\n".join(result) + "\n", added
 
 
-def update_profile(profile: Path) -> None:
-    for template in profile_templates():
+def reject_repo_local_credentials(profile: Path, repo_root: Path) -> None:
+    """Prevent Run N from backing up credentials in a legacy worktree."""
+    if not profile.resolve().is_relative_to(repo_root.resolve()):
+        return
+    for path in profile.rglob("*"):
+        if path.is_symlink():
+            raise UserError(f"Refusing to follow symlinked profile content: {path}")
+        if path.name in {"api-token", "secrets.toml"}:
+            raise UserError(
+                "Refusing to merge or back up repo-local credentials; run "
+                f"site-profile --migrate {profile.name} first."
+            )
+        if not path.is_file() or path.suffix.lower() not in {
+            ".conf",
+            ".cfg",
+            ".ini",
+            ".toml",
+        }:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key = key_of(line)
+            if key is not None and is_sensitive(key):
+                raise UserError(
+                    "Refusing to merge or back up repo-local credentials; run "
+                    f"site-profile --migrate {profile.name} first."
+                )
+
+
+def update_profile(
+    profile: Path,
+    repo_root: Path,
+    project: str,
+    template_override: Path | None = None,
+) -> None:
+    reject_repo_local_credentials(profile, repo_root)
+    for template in profile_templates(repo_root, project, template_override):
         target = profile / template.name
         if not target.exists():
             secure_write(target, template.read_bytes(), 0o644)
@@ -377,11 +519,10 @@ def update_profile(profile: Path) -> None:
             continue
         if target.is_symlink() or not target.is_file():
             raise UserError(f"Profile target is not a regular file: {target}")
-        if template.suffix.lower() not in TEXT_SUFFIXES:
+        if template.suffix.lower() not in {".conf", ".cfg", ".ini", ".toml"}:
             continue
         template_text = template.read_text(encoding="utf-8")
         site_text = target.read_text(encoding="utf-8")
-        reject_repo_secret_backup(target, site_text)
         merged, added = merge_text(template_text, site_text)
         if not added:
             print(f"[i] {target} is already up to date.")
@@ -394,20 +535,82 @@ def update_profile(profile: Path) -> None:
         )
 
 
-def reject_repo_secret_backup(target: Path, site_text: str) -> None:
-    if not target.resolve().is_relative_to(REPO_ROOT.resolve()):
-        return
-    for line in site_text.splitlines():
-        key = key_of(line)
-        if key is not None and is_sensitive(key) and not is_placeholder(line):
-            raise UserError(
-                f"Refusing to back up repo-local credentials in {target}; "
-                f"run --migrate {target.parent.name} first."
+# ==============================================================================
+# Lifecycle Operations
+# ==============================================================================
+
+
+def edit_config(
+    site: str,
+    profile_root: Path,
+    legacy_root: Path,
+    repo_root: Path,
+    project: str,
+    secrets_root: Path,
+    template_override: Path | None = None,
+    secret_file: Path | None = None,
+) -> None:
+    profile = find_profile(site, profile_root, legacy_root)
+    if profile is None:
+        initialize_profile(
+            site,
+            repo_root,
+            project,
+            profile_root,
+            secrets_root,
+            template_override,
+            secret_file,
+        )
+        profile = profile_root / site
+
+    if template_override:
+        target = profile / template_override.name
+    else:
+        template = discover_template(repo_root, project)
+        target = profile / template.name
+        if not target.exists():
+            candidates = sorted(
+                p
+                for p in profile.iterdir()
+                if p.is_file()
+                and not p.is_symlink()
+                and p.name not in {"secrets.toml", "api-token"}
             )
+            if candidates:
+                target = candidates[0]
+
+    if not target.exists():
+        template = template_override or discover_template(repo_root, project)
+        secure_write(target, template.read_bytes(), 0o644)
+        print(f"[+] Initialized {target} from {template.name}")
+
+    editor = os.environ.get("EDITOR") or "nano"
+    print(f"[*] Editing site configuration: {target}")
+    try:
+        subprocess.run([editor, str(target)], check=True)
+    finally:
+        if target.is_symlink():
+            raise UserError(
+                f"Editor replaced the configuration with a symlink: {target}"
+            )
+        if target.parent.is_symlink():
+            raise UserError(f"Editor replaced the profile directory: {target.parent}")
+        os.chmod(target.parent, 0o755)
+        if target.exists():
+            os.chmod(target, 0o644)
+    if not target.is_file():
+        raise UserError(f"Editor did not leave a regular configuration file: {target}")
+    print(f"[+] Configuration saved: {target} (0644).")
 
 
-def edit_secrets(site: str, explicit_file: Path | None) -> None:
-    path = ensure_secret_file(site, explicit_file)
+def edit_secrets(
+    site: str,
+    secrets_root: Path,
+    repo_root: Path,
+    project: str,
+    secret_file: Path | None = None,
+) -> None:
+    path = ensure_secret_file(site, secrets_root, repo_root, project, secret_file)
     editor = os.environ.get("EDITOR") or "nano"
     print(f"[*] Editing external secrets: {path}")
     try:
@@ -415,8 +618,10 @@ def edit_secrets(site: str, explicit_file: Path | None) -> None:
     finally:
         if path.is_symlink():
             raise UserError(f"Editor replaced the secret with a symlink: {path}")
+        if path.parent.is_symlink():
+            raise UserError(f"Editor replaced the secrets directory: {path.parent}")
+        os.chmod(path.parent, 0o700)
         if path.exists():
-            ensure_secret_parent(path)
             os.chmod(path, 0o600)
     if not path.is_file():
         raise UserError(f"Editor did not leave a regular secrets file: {path}")
@@ -431,18 +636,30 @@ def parse_toml(path: Path) -> None:
 
 
 def validate_profile(
-    site: str, explicit_root: Path | None, explicit_file: Path | None
+    site: str,
+    profile_root: Path,
+    legacy_root: Path,
+    secrets_root: Path,
+    project: str,
+    secret_file: Path | None = None,
 ) -> int:
-    profile = find_profile(site, explicit_root)
-    assert profile is not None
+    profile = find_profile(site, profile_root, legacy_root)
+    if profile is None:
+        print(f"[-] Site profile {site!r} not found.", file=sys.stderr)
+        return 1
+
     errors: list[str] = []
+    xdg_root = resolve_xdg_root(project)
 
     for path in [profile, *sorted(profile.rglob("*"))]:
         if path.is_symlink():
             errors.append(f"Symlink is forbidden: {path}")
             continue
         if path.is_file():
-            if path.suffix.lower() in TOML_SUFFIXES and path.name != "secrets.toml":
+            if (
+                path.suffix.lower() in {".conf", ".toml"}
+                and path.name != "secrets.toml"
+            ):
                 try:
                     parse_toml(path)
                 except UserError as error:
@@ -452,23 +669,24 @@ def validate_profile(
                     f"Backup must be 0600: {path} (found {mode_of(path):04o})"
                 )
 
-    if explicit_file:
-        candidates = [secret_path(site, explicit_file)]
-    else:
-        candidates = [
-            SECRETS_ROOT / f"{site}.toml",
-            profile / "secrets.toml",
-            profile / "api-token",
-        ]
-    selected = next((path for path in candidates if path.is_file()), None)
+    secret_path = secret_file or secrets_root / f"{site}.toml"
+    legacy_secret = profile / "secrets.toml"
+    legacy_token = profile / "api-token"
+    legacy_profiles = {profile, legacy_root / site}
+    for legacy_profile in legacy_profiles:
+        for name in ("secrets.toml", "api-token"):
+            credential = legacy_profile / name
+            if credential.exists() or credential.is_symlink():
+                errors.append(
+                    f"Legacy repo-local credential requires migration: {credential}"
+                )
+
+    selected = next(
+        (p for p in (secret_path, legacy_secret, legacy_token) if p.is_file()), None
+    )
     if selected is None:
         errors.append(f"No secrets file found for {site!r}.")
     else:
-        expected = secret_path(site, explicit_file)
-        if selected != expected:
-            errors.append(
-                f"Legacy repo-local credential requires migration: {selected}"
-            )
         if selected.is_symlink():
             errors.append(f"Symlinked secret is forbidden: {selected}")
         else:
@@ -481,10 +699,10 @@ def validate_profile(
                     f"Secret directory must be 0700: {selected.parent} "
                     f"(found {mode_of(selected.parent):04o})"
                 )
-            if selected.parent == SECRETS_ROOT and mode_of(XDG_ROOT) != 0o700:
+            if selected.parent == secrets_root and mode_of(xdg_root) != 0o700:
                 errors.append(
-                    f"XDG project directory must be 0700: {XDG_ROOT} "
-                    f"(found {mode_of(XDG_ROOT):04o})"
+                    f"XDG project directory must be 0700: {xdg_root} "
+                    f"(found {mode_of(xdg_root):04o})"
                 )
             if selected.suffix.lower() == ".toml":
                 try:
@@ -513,9 +731,42 @@ def toml_string(value: str) -> str:
     return f'"{"".join(encoded)}"'
 
 
+SENSITIVE_MARKERS = (
+    "password",
+    "passwd",
+    "token",
+    "secret",
+    "api_key",
+    "apikey",
+    "private_key",
+)
+
+
 def is_sensitive(key: str) -> bool:
     normalized = key.lower().replace("-", "_")
     return any(marker in normalized for marker in SENSITIVE_MARKERS)
+
+
+def is_placeholder(line: str) -> bool:
+    try:
+        values = tomllib.loads(line)
+    except tomllib.TOMLDecodeError:
+        return False
+
+    def contains_placeholder(value: object) -> bool:
+        if isinstance(value, dict):
+            return any(contains_placeholder(item) for item in value.values())
+        if isinstance(value, list):
+            return any(contains_placeholder(item) for item in value)
+        if isinstance(value, str):
+            upper = value.upper()
+            return not value or any(
+                marker in upper
+                for marker in ("REPLACE_", "CHANGE_ME", "CHANGEME", "TODO")
+            )
+        return False
+
+    return contains_placeholder(values)
 
 
 def extract_assignments(
@@ -563,28 +814,6 @@ def find_assignment(
 
 def assignment_value(line: str) -> object:
     return tomllib.loads(line)
-
-
-def is_placeholder(line: str) -> bool:
-    try:
-        values = assignment_value(line)
-    except tomllib.TOMLDecodeError:
-        return False
-
-    def contains_placeholder(value: object) -> bool:
-        if isinstance(value, dict):
-            return any(contains_placeholder(item) for item in value.values())
-        if isinstance(value, list):
-            return any(contains_placeholder(item) for item in value)
-        if isinstance(value, str):
-            upper = value.upper()
-            return not value or any(
-                marker in upper
-                for marker in ("REPLACE_", "CHANGE_ME", "CHANGEME", "TODO")
-            )
-        return False
-
-    return contains_placeholder(values)
 
 
 def insert_assignment(lines: list[str], section: str | None, assignment: str) -> None:
@@ -635,16 +864,17 @@ def remove_migrated_lines(
     source: Path,
     items: list[dict[str, object]],
     all_assignments: list[dict[str, object]],
+    secrets_root: Path,
 ) -> None:
-    migrated_indexes = {int(item["index"]) for item in items}
+    migrated_indexes = {int(str(item["index"])) for item in items}
     source_items = [item for item in all_assignments if item["source"] == source]
     if source.name in {"api-token", "secrets.toml"} and len(items) == len(source_items):
-        backup_file(source, SECRETS_ROOT)
+        backup_file(source, secrets_root)
         source.unlink()
         print(f"[+] Removed migrated legacy secret file: {source}")
         return
 
-    backup_file(source, SECRETS_ROOT)
+    backup_file(source, secrets_root)
     lines = source.read_text(encoding="utf-8").splitlines()
     remaining = [
         line for index, line in enumerate(lines) if index not in migrated_indexes
@@ -656,11 +886,20 @@ def remove_migrated_lines(
 
 
 def migrate_secrets(
-    site: str, explicit_root: Path | None, explicit_file: Path | None
+    site: str,
+    profile_root: Path,
+    legacy_root: Path,
+    secrets_root: Path,
+    repo_root: Path,
+    project: str,
+    secret_file: Path | None = None,
 ) -> int:
-    profile = find_profile(site, explicit_root)
-    assert profile is not None
-    external = ensure_secret_file(site, explicit_file)
+    profile = find_profile(site, profile_root, legacy_root)
+    if profile is None:
+        print(f"[-] Site profile {site!r} not found.", file=sys.stderr)
+        return 1
+
+    external = ensure_secret_file(site, secrets_root, repo_root, project, secret_file)
     original = external.read_text(encoding="utf-8")
     assignments: list[dict[str, object]] = []
 
@@ -673,7 +912,7 @@ def migrate_secrets(
         for path in sorted(profile.iterdir())
         if path.is_file()
         and not path.is_symlink()
-        and path.suffix.lower() in TOML_SUFFIXES
+        and path.suffix.lower() in {".conf", ".toml"}
         and path.name != "secrets.toml"
     )
     for source in sources:
@@ -710,15 +949,14 @@ def migrate_secrets(
 
     merged, migrated, conflicts = upsert_assignments(original, assignments)
     if merged != original:
-        backup_file(external, SECRETS_ROOT)
+        backup_file(external, external.parent)
         atomic_write(external, merged, 0o600)
-    ensure_secret_parent(external)
     os.chmod(external, 0o600)
 
     for source in dict.fromkeys(item["source"] for item in migrated):
         assert isinstance(source, Path)
         source_items = [item for item in migrated if item["source"] == source]
-        remove_migrated_lines(source, source_items, assignments)
+        remove_migrated_lines(source, source_items, assignments, external.parent)
 
     for conflict in conflicts:
         print(f"[-] {conflict}", file=sys.stderr)
@@ -733,12 +971,13 @@ def migrate_secrets(
     return 0
 
 
-def enforce_permissions() -> None:
-    if XDG_ROOT.exists():
-        ensure_dir(XDG_ROOT, 0o700)
+def enforce_permissions(project: str, profile_root: Path, secrets_root: Path) -> None:
+    xdg_root = resolve_xdg_root(project)
+    if xdg_root.exists():
+        ensure_dir(xdg_root, 0o700)
     for root, directory_mode, file_mode in (
-        (SECRETS_ROOT, 0o700, 0o600),
-        (XDG_PROFILE_ROOT, 0o755, 0o644),
+        (secrets_root, 0o700, 0o600),
+        (profile_root, 0o755, 0o644),
     ):
         if not root.exists():
             continue
@@ -751,27 +990,30 @@ def enforce_permissions() -> None:
                 os.chmod(path, directory_mode)
             elif path.is_file():
                 mode = (
-                    0o600 if root == SECRETS_ROOT or ".bak" in path.name else file_mode
+                    0o600 if root == secrets_root or ".bak" in path.name else file_mode
                 )
                 os.chmod(path, mode)
 
 
-def backup_sites(output: str | None) -> None:
-    enforce_permissions()
-    if not XDG_PROFILE_ROOT.exists() and not SECRETS_ROOT.exists():
+def backup_sites(
+    output: str | None, project: str, profile_root: Path, secrets_root: Path
+) -> None:
+    enforce_permissions(project, profile_root, secrets_root)
+    if not profile_root.exists() and not secrets_root.exists():
         raise UserError("There are no XDG site profiles or secrets to back up.")
-    out_dir = Path(output).expanduser() if output else XDG_ROOT / "backups"
-    ensure_external_path(out_dir, "Backup directory")
+    xdg_root = resolve_xdg_root(project)
+    out_dir = Path(output).expanduser() if output else xdg_root / "backups"
     ensure_dir(out_dir, 0o700)
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     descriptor, archive_name = tempfile.mkstemp(
-        dir=out_dir, prefix=f"{PROJECT}-sites-", suffix=".tar.gz"
+        dir=out_dir, prefix=f"{project}-sites-{timestamp}-", suffix=".tar.gz"
     )
     archive_path = Path(archive_name)
     try:
         with os.fdopen(descriptor, "wb") as raw:
             os.fchmod(raw.fileno(), 0o600)
             with tarfile.open(fileobj=raw, mode="w:gz") as archive:
-                for root in (XDG_PROFILE_ROOT, SECRETS_ROOT):
+                for root in (profile_root, secrets_root):
                     if root.exists():
                         archive.add(root, arcname=root.name, recursive=True)
         os.chmod(archive_path, 0o600)
@@ -802,19 +1044,21 @@ def validate_archive_members(members: list[tarfile.TarInfo]) -> None:
         seen.add(normalized)
 
 
-def restore_sites(archive_path: Path) -> None:
+def restore_sites(
+    archive_path: Path, project: str, profile_root: Path, secrets_root: Path
+) -> None:
     archive_path = archive_path.expanduser()
-    ensure_external_path(archive_path, "Backup archive")
     if archive_path.is_symlink() or not archive_path.is_file():
         raise UserError(f"Backup archive is not a regular file: {archive_path}")
     os.chmod(archive_path, 0o600)
-    XDG_ROOT.parent.mkdir(parents=True, exist_ok=True)
+    xdg_root = resolve_xdg_root(project)
+    xdg_root.parent.mkdir(parents=True, exist_ok=True)
 
     with tarfile.open(archive_path, mode="r:*") as archive:
         members = archive.getmembers()
         validate_archive_members(members)
         with tempfile.TemporaryDirectory(
-            prefix=".site-profile-restore-", dir=XDG_ROOT.parent
+            prefix=".site-profile-restore-", dir=xdg_root.parent
         ) as temporary_name:
             temporary = Path(temporary_name)
             for member in members:
@@ -829,7 +1073,7 @@ def restore_sites(archive_path: Path) -> None:
                 with extracted:
                     secure_write(target, extracted.read(), 0o600)
 
-            ensure_dir(XDG_ROOT, 0o700)
+            ensure_dir(xdg_root, 0o700)
             for root_name, directory_mode in (("site-conf", 0o755), ("secrets", 0o700)):
                 source_root = temporary / root_name
                 if not source_root.exists():
@@ -837,60 +1081,164 @@ def restore_sites(archive_path: Path) -> None:
                 directories = [source_root, *sorted(source_root.rglob("*"))]
                 for source in directories:
                     if source.is_dir():
-                        destination = XDG_ROOT / source.relative_to(temporary)
+                        destination = xdg_root / source.relative_to(temporary)
                         ensure_dir(destination, directory_mode)
                 for source in directories:
                     if source.is_file():
-                        destination = XDG_ROOT / source.relative_to(temporary)
+                        destination = xdg_root / source.relative_to(temporary)
                         mode = (
                             0o600
                             if root_name == "secrets" or ".bak" in source.name
                             else 0o644
                         )
                         secure_write(destination, source.read_bytes(), mode)
-    enforce_permissions()
-    print(f"[+] Restored profiles and secrets to {XDG_ROOT}; permissions enforced.")
+    enforce_permissions(project, profile_root, secrets_root)
+    print(f"[+] Restored profiles and secrets to {xdg_root}; permissions enforced.")
+
+
+def show_paths(
+    site: str,
+    repo_root: Path,
+    project: str,
+    profile_root: Path,
+    legacy_root: Path,
+    secrets_root: Path,
+    secret_file: Path | None = None,
+) -> None:
+    profile = find_profile(site, profile_root, legacy_root)
+    secret = secret_file or secrets_root / f"{site}.toml"
+    print("=" * 60)
+    print(f" Site Profile Locations: {site}")
+    print("=" * 60)
+    print(f"  Config Base      : {get_xdg_config_home()}")
+    print(f"  Repository Root  : {repo_root}")
+    print(f"  Project Name     : {project}")
+    print(f"  Profile Root     : {profile_root}")
+    if profile:
+        print(f"  Active Profile   : {profile} [exists]")
+    else:
+        print(f"  Active Profile   : {profile_root / site} [not created]")
+    print(f"  Secrets File     : {secret}")
+    if secret.is_file():
+        print(
+            f"                     [exists, {secret.stat().st_size} bytes, chmod {mode_of(secret):04o}]"
+        )
+    else:
+        print("                     [not created yet]")
+    print(f"  Legacy Fallback  : {legacy_root / site}")
+    print("=" * 60)
+
+
+def list_sites(profile_root: Path, legacy_root: Path) -> None:
+    sites = available_sites(profile_root, legacy_root)
+    if not sites:
+        print("[i] No site profiles found.")
+        return
+    print("Site profiles:")
+    for site in sites:
+        locations = []
+        if (profile_root / site).is_dir():
+            locations.append("XDG")
+        if (legacy_root / site).is_dir():
+            locations.append("legacy")
+        print(f"  - {site} ({', '.join(locations)})")
+
+
+# ==============================================================================
+# CLI Entry Point
+# ==============================================================================
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            f"Manage {PROJECT} profiles under ~/.config/{PROJECT}/ with a "
-            "read-only repo-local legacy fallback."
-        )
+            "Manage site profiles under ~/.config/<project>/ with auto-discovery "
+            "and a legacy repo-local fallback."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "site", nargs="?", help="Site ID for initialization or Run N merge"
     )
     parser.add_argument(
-        "--site-conf-dir",
+        "-t",
+        "--template",
         type=Path,
-        help="Explicit profile root containing <site>/ directories (highest precedence)",
+        help="Explicit template path (overrides auto-discovery)",
+    )
+    parser.add_argument(
+        "--site-conf-dir",
+        "--site-conf",
+        dest="site_conf_dir",
+        type=Path,
+        help="Explicit profile root containing <site>/ directories",
     )
     parser.add_argument(
         "--secrets-file",
         type=Path,
-        help="Explicit external secrets file (distinct from the --secrets editor action)",
+        help="Explicit external secrets file path",
     )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument(
-        "--secrets", nargs="?", const="", metavar="SITE", help="Edit external secrets"
+        "-e",
+        "--edit",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Edit site configuration in $EDITOR",
     )
     actions.add_argument(
-        "--validate", nargs="?", const="", metavar="SITE", help="Validate a site"
+        "-s",
+        "--secrets",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Edit external secrets in $EDITOR",
     )
     actions.add_argument(
-        "--migrate", nargs="?", const="", metavar="SITE", help="Migrate legacy secrets"
+        "-v",
+        "--validate",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Validate profile syntax and permissions",
     )
     actions.add_argument(
+        "-m",
+        "--migrate",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Migrate legacy in-repo secrets to XDG",
+    )
+    actions.add_argument(
+        "-b",
         "--backup",
         nargs="?",
         const="",
         metavar="OUT_DIR",
-        help="Back up XDG profiles and secrets to a 0600 tar.gz archive",
+        help="Back up XDG profiles and secrets to a 0600 tar.gz",
     )
     actions.add_argument(
-        "--restore", type=Path, metavar="FILE", help="Restore a backup tar.gz archive"
+        "-r",
+        "--restore",
+        type=Path,
+        metavar="FILE",
+        help="Restore a backup tar.gz archive",
+    )
+    actions.add_argument(
+        "-p",
+        "--path",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Print active filesystem paths",
+    )
+    actions.add_argument(
+        "-l",
+        "--list",
+        action="store_true",
+        help="List existing site profiles",
     )
     return parser
 
@@ -904,37 +1252,108 @@ def selected_action_site(
 
 
 def main() -> int:
-    args = build_parser().parse_args()
     try:
-        if args.restore is not None:
-            restore_sites(args.restore)
-            return 0
-        if args.backup is not None:
-            backup_sites(args.backup or None)
+        args = build_parser().parse_args()
+        repo_root = find_repo_root()
+        project = discover_project_name(repo_root)
+        profile_root = resolve_profile_root(repo_root, project)
+        legacy_root = resolve_legacy_profile_root(repo_root)
+        secrets_root = resolve_secrets_root(project)
+        secret_file: Path | None = None
+
+        # Allow explicit overrides without resolving away a final symlink.
+        if args.site_conf_dir:
+            profile_root = Path(os.path.abspath(args.site_conf_dir.expanduser()))
+        if args.secrets_file:
+            secret_file = Path(os.path.abspath(args.secrets_file.expanduser()))
+            secrets_root = secret_file.parent
+
+        if args.list:
+            list_sites(profile_root, legacy_root)
             return 0
 
-        for action in ("secrets", "validate", "migrate"):
+        if args.restore is not None:
+            restore_sites(args.restore, project, profile_root, secrets_root)
+            return 0
+
+        if args.backup is not None:
+            backup_sites(args.backup or None, project, profile_root, secrets_root)
+            return 0
+
+        for action in ("edit", "secrets", "validate", "migrate", "path"):
             action_value = getattr(args, action)
             if action_value is None:
                 continue
             site = resolve_site(
-                selected_action_site(args, action_value), args.site_conf_dir, False
+                selected_action_site(args, action_value),
+                profile_root,
+                legacy_root,
+                False,
             )
+            if action == "edit":
+                edit_config(
+                    site,
+                    profile_root,
+                    legacy_root,
+                    repo_root,
+                    project,
+                    secrets_root,
+                    args.template,
+                    secret_file,
+                )
+                return 0
             if action == "secrets":
-                edit_secrets(site, args.secrets_file)
+                edit_secrets(site, secrets_root, repo_root, project, secret_file)
                 return 0
             if action == "validate":
-                return validate_profile(site, args.site_conf_dir, args.secrets_file)
-            return migrate_secrets(site, args.site_conf_dir, args.secrets_file)
+                return validate_profile(
+                    site,
+                    profile_root,
+                    legacy_root,
+                    secrets_root,
+                    project,
+                    secret_file,
+                )
+            if action == "migrate":
+                return migrate_secrets(
+                    site,
+                    profile_root,
+                    legacy_root,
+                    secrets_root,
+                    repo_root,
+                    project,
+                    secret_file,
+                )
+            if action == "path":
+                show_paths(
+                    site,
+                    repo_root,
+                    project,
+                    profile_root,
+                    legacy_root,
+                    secrets_root,
+                    secret_file,
+                )
+                return 0
 
-        site = resolve_site(args.site, args.site_conf_dir, True)
-        profile = find_profile(site, args.site_conf_dir, required=False)
+        # Default: Run 1 (init) or Run N (merge)
+        site = resolve_site(args.site, profile_root, legacy_root, True)
+        profile = find_profile(site, profile_root, legacy_root)
         if profile is None:
-            initialize_profile(site, args.site_conf_dir, args.secrets_file)
+            initialize_profile(
+                site,
+                repo_root,
+                project,
+                profile_root,
+                secrets_root,
+                args.template,
+                secret_file,
+            )
         else:
-            update_profile(profile)
+            update_profile(profile, repo_root, project, args.template)
             print(f"[+] Run N merge complete for {site!r}: {profile}")
         return 0
+
     except (
         UserError,
         OSError,

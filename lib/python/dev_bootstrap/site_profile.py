@@ -89,9 +89,17 @@ def discover_template(repo_root: Path, project: str) -> Path:
 # ==============================================================================
 
 
+def get_xdg_config_home() -> Path:
+    """Return $XDG_CONFIG_HOME if set and non-empty, otherwise ~/.config."""
+    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return Path.home() / ".config"
+
+
 def resolve_xdg_root(project: str) -> Path:
-    """Return ~/.config/<project>/"""
-    return Path.home() / ".config" / project
+    """Return $XDG_CONFIG_HOME/<project>/ (defaults to ~/.config/<project>/)."""
+    return get_xdg_config_home() / project
 
 
 def resolve_profile_root(repo_root: Path, project: str) -> Path:
@@ -125,6 +133,22 @@ def mode_of(path: Path) -> int:
 def ensure_dir(path: Path, mode: int) -> None:
     if path.is_symlink():
         raise UserError(f"Refusing to follow symlinked directory: {path}")
+    base_config = get_xdg_config_home()
+    if not base_config.exists() and (
+        base_config == path or base_config in path.parents
+    ):
+        base_config.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(base_config, 0o700)
+    if base_config in path.parents:
+        try:
+            rel = path.relative_to(base_config)
+            if rel.parts:
+                project_dir = base_config / rel.parts[0]
+                if not project_dir.exists():
+                    project_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    os.chmod(project_dir, 0o700)
+        except ValueError:
+            pass
     path.mkdir(parents=True, exist_ok=True, mode=mode)
     if not path.is_dir():
         raise UserError(f"Not a directory: {path}")
@@ -516,6 +540,69 @@ def update_profile(
 # ==============================================================================
 
 
+def edit_config(
+    site: str,
+    profile_root: Path,
+    legacy_root: Path,
+    repo_root: Path,
+    project: str,
+    secrets_root: Path,
+    template_override: Path | None = None,
+    secret_file: Path | None = None,
+) -> None:
+    profile = find_profile(site, profile_root, legacy_root)
+    if profile is None:
+        initialize_profile(
+            site,
+            repo_root,
+            project,
+            profile_root,
+            secrets_root,
+            template_override,
+            secret_file,
+        )
+        profile = profile_root / site
+
+    if template_override:
+        target = profile / template_override.name
+    else:
+        template = discover_template(repo_root, project)
+        target = profile / template.name
+        if not target.exists():
+            candidates = sorted(
+                p
+                for p in profile.iterdir()
+                if p.is_file()
+                and not p.is_symlink()
+                and p.name not in {"secrets.toml", "api-token"}
+            )
+            if candidates:
+                target = candidates[0]
+
+    if not target.exists():
+        template = template_override or discover_template(repo_root, project)
+        secure_write(target, template.read_bytes(), 0o644)
+        print(f"[+] Initialized {target} from {template.name}")
+
+    editor = os.environ.get("EDITOR") or "nano"
+    print(f"[*] Editing site configuration: {target}")
+    try:
+        subprocess.run([editor, str(target)], check=True)
+    finally:
+        if target.is_symlink():
+            raise UserError(
+                f"Editor replaced the configuration with a symlink: {target}"
+            )
+        if target.parent.is_symlink():
+            raise UserError(f"Editor replaced the profile directory: {target.parent}")
+        os.chmod(target.parent, 0o755)
+        if target.exists():
+            os.chmod(target, 0o644)
+    if not target.is_file():
+        raise UserError(f"Editor did not leave a regular configuration file: {target}")
+    print(f"[+] Configuration saved: {target} (0644).")
+
+
 def edit_secrets(
     site: str,
     secrets_root: Path,
@@ -779,7 +866,7 @@ def remove_migrated_lines(
     all_assignments: list[dict[str, object]],
     secrets_root: Path,
 ) -> None:
-    migrated_indexes = {int(item["index"]) for item in items}
+    migrated_indexes = {int(str(item["index"])) for item in items}
     source_items = [item for item in all_assignments if item["source"] == source]
     if source.name in {"api-token", "secrets.toml"} and len(items) == len(source_items):
         backup_file(source, secrets_root)
@@ -1023,6 +1110,7 @@ def show_paths(
     print("=" * 60)
     print(f" Site Profile Locations: {site}")
     print("=" * 60)
+    print(f"  Config Base      : {get_xdg_config_home()}")
     print(f"  Repository Root  : {repo_root}")
     print(f"  Project Name     : {project}")
     print(f"  Profile Root     : {profile_root}")
@@ -1091,6 +1179,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicit external secrets file path",
     )
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
+        "-e",
+        "--edit",
+        nargs="?",
+        const="",
+        metavar="SITE",
+        help="Edit site configuration in $EDITOR",
+    )
     actions.add_argument(
         "-s",
         "--secrets",
@@ -1184,7 +1280,7 @@ def main() -> int:
             backup_sites(args.backup or None, project, profile_root, secrets_root)
             return 0
 
-        for action in ("secrets", "validate", "migrate", "path"):
+        for action in ("edit", "secrets", "validate", "migrate", "path"):
             action_value = getattr(args, action)
             if action_value is None:
                 continue
@@ -1194,6 +1290,18 @@ def main() -> int:
                 legacy_root,
                 False,
             )
+            if action == "edit":
+                edit_config(
+                    site,
+                    profile_root,
+                    legacy_root,
+                    repo_root,
+                    project,
+                    secrets_root,
+                    args.template,
+                    secret_file,
+                )
+                return 0
             if action == "secrets":
                 edit_secrets(site, secrets_root, repo_root, project, secret_file)
                 return 0

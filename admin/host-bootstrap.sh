@@ -167,6 +167,18 @@ EOF
 ensure_bashrc_d_loader
 ensure_bashrc_d_dropins
 
+# Ensure standard XDG configuration base directory exists
+ensure_xdg_config_base() {
+    local config_base="${XDG_CONFIG_HOME:-${HOME}/.config}"
+    if [[ ! -d "$config_base" ]]; then
+        mkdir -p "$config_base"
+        chmod 700 "$config_base"
+        echo "[+] Provisioned XDG configuration base: $config_base (0700)"
+    fi
+}
+
+ensure_xdg_config_base
+
 # 3. Link dev-bootstrap shared library into ~/.local/lib/dev-bootstrap
 link_dev_bootstrap_lib() {
     local lib_dir="${HOME}/.local/lib"
@@ -219,6 +231,18 @@ link_diceware_cli() {
 }
 
 link_diceware_cli
+
+# 6. Link site-profile CLI utility into ~/.local/bin
+link_site_profile_cli() {
+    local site_profile_src="$REPO_ROOT/lib/python/dev_bootstrap/site_profile.py"
+    if [[ -f "$site_profile_src" ]]; then
+        mkdir -p "$BIN_DIR"
+        ln -sfn "$site_profile_src" "$BIN_DIR/site-profile"
+        echo "[+] Linked CLI utility: $BIN_DIR/site-profile -> $site_profile_src"
+    fi
+}
+
+link_site_profile_cli
 
 echo ""
 echo "===================================================================="

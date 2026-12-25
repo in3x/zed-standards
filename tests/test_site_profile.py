@@ -247,6 +247,49 @@ class SiteProfileCliTests(unittest.TestCase):
         self.assertEqual(mode_of(secret.parent), 0o700)
         self.assertEqual(mode_of(secret), 0o600)
 
+    def test_edit_config_invokes_editor(self):
+        editor_script = self.root / "fake_editor.sh"
+        editor_script.write_text(
+            '#!/bin/sh\necho "edited=true" >> "$1"\n', encoding="utf-8"
+        )
+        editor_script.chmod(0o755)
+        self.env["EDITOR"] = str(editor_script)
+
+        res = self.run_cli("-e", "staging")
+        self.assert_success(res)
+
+        config_path = (
+            self.home / ".config" / "demo" / "site-conf" / "staging" / "demo.conf"
+        )
+        self.assertTrue(config_path.is_file())
+        self.assertIn("edited=true", config_path.read_text(encoding="utf-8"))
+        self.assertEqual(mode_of(config_path), 0o644)
+        self.assertEqual(mode_of(config_path.parent), 0o755)
+
+    def test_xdg_config_home_override(self):
+        custom_base = self.root / "custom_xdg"
+        self.env["XDG_CONFIG_HOME"] = str(custom_base)
+
+        res = self.run_cli("custom-site")
+        self.assert_success(res)
+
+        self.assertTrue(custom_base.is_dir())
+        self.assertEqual(mode_of(custom_base), 0o700)
+        site_conf = custom_base / "demo" / "site-conf" / "custom-site" / "demo.conf"
+        self.assertTrue(site_conf.is_file())
+
+    def test_missing_config_base_self_healing(self):
+        config_base = self.home / ".config"
+        self.assertFalse(config_base.exists())
+
+        res = self.run_cli("new-site")
+        self.assert_success(res)
+
+        self.assertTrue(config_base.is_dir())
+        self.assertEqual(mode_of(config_base), 0o700)
+        project_root = config_base / "demo"
+        self.assertEqual(mode_of(project_root), 0o700)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -263,10 +263,11 @@ site-profile [OPTIONS] [SITE]
 | Option | Description |
 | :--- | :--- |
 | `[SITE]` | Target site identifier for initialization or Run N merge. |
+| `-e, --edit [SITE]` | Open and edit active site configuration (`~/.config/<project>/site-conf/<site>/<project>.conf`) in `$EDITOR`. |
+| `-s, --secrets [SITE]` | Open and edit external secrets (`~/.config/<project>/secrets/<site>.toml`) in `$EDITOR`. |
 | `-p, --path [SITE]` | Print active filesystem paths for the current repository and site. |
 | `-l, --list` | List existing configured site profiles. |
 | `-v, --validate [SITE]` | Validate profile syntax, template completeness, and `0600` file permissions. |
-| `-s, --secrets [SITE]` | Open and edit external secrets (`~/.config/<project>/secrets/<site>.toml`) in `$EDITOR`. |
 | `-m, --migrate [SITE]` | Migrate legacy in-repo `site-conf/` profiles and tokens to XDG `~/.config/<project>/`. |
 | `-b, --backup [DIR]` | Back up XDG profiles and secrets to a timestamped `0600` tar.gz archive. |
 | `-r, --restore <FILE>` | Restore profiles and secrets from a backup archive. |

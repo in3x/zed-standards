@@ -83,6 +83,14 @@ zed-standards baseline for XDG configuration and global site-profile:
 """
 
 
+def get_xdg_config_home(home: Path | None = None) -> Path:
+    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if raw:
+        return Path(raw).expanduser().resolve()
+    home = home or Path.home()
+    return home / ".config"
+
+
 def mode_of(path: Path) -> int:
     """Return permission bits without following a symbolic link."""
     return stat.S_IMODE(path.lstat().st_mode)
@@ -143,7 +151,7 @@ def config_check(
         return "N/A", "PASS"
     if has_local_sites:
         return "LEGACY (in-repo)", "WARN"
-    external = home / ".config" / repo.name / "site-conf"
+    external = get_xdg_config_home(home) / repo.name / "site-conf"
     if external.is_dir():
         return "XDG (~/.config)", "PASS"
     return "XDG MISSING", "WARN"
@@ -318,7 +326,7 @@ def scan_repo_secrets(repo: Path) -> tuple[bool, bool]:
             if (
                 automatic_secret_file
                 and not non_content_suffix
-                and relative.parts[0] != "conf"
+                and (not relative.parts or relative.parts[0] != "conf")
             ):
                 found = True
                 continue
@@ -396,7 +404,7 @@ def external_secrets_check(secrets_dir: Path) -> tuple[bool, bool]:
 def secrets_check(repo: Path, home: Path, uses_multi_site: bool) -> tuple[str, str]:
     found, scan_error = scan_repo_secrets(repo)
     external_present, external_secure = external_secrets_check(
-        home / ".config" / repo.name / "secrets"
+        get_xdg_config_home(home) / repo.name / "secrets"
     )
     if found or scan_error:
         return "UNSECURED", "FAIL"
@@ -411,7 +419,7 @@ def secrets_check(repo: Path, home: Path, uses_multi_site: bool) -> tuple[str, s
 
 def audit_repository(repo: Path, home: Path) -> dict[str, str]:
     has_local_sites = has_concrete_sites(repo / "site-conf")
-    external_profiles = home / ".config" / repo.name / "site-conf"
+    external_profiles = get_xdg_config_home(home) / repo.name / "site-conf"
     runners_exist = any(
         (repo / "admin" / name).is_file()
         for name in ("site-profile.sh", "site-profile.py")
