@@ -359,8 +359,14 @@ zed-standards/
 │   └── python/                # Pure Python package (PEP 621, registered via .pth file)
 │       ├── pyproject.toml
 │       └── dev_bootstrap/
+│           ├── __init__.py
+│           ├── paths.py       # Repo discovery, project naming, and XDG base paths
+│           ├── security.py    # chmod/chown enforcement, secure_write, atomic backups
+│           ├── merge.py       # Comment-preserving INI/TOML line merge engine
+│           ├── migration.py   # Legacy credential scanner, extraction, and line removal
+│           ├── archive.py     # 0600 backup tarball creation, inspection, and restore
 │           ├── secret.py      # Diceware passphrase generator & proof-of-capture ceremony
-│           ├── site_profile.py# Universal Stage 1 site profile manager & INI merge engine
+│           ├── site_profile.py# CLI entry point, interactive menus, action dispatcher
 │           └── wordlists/     # Canonical EFF large wordlist (7,776 words)
 ├── docs/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
