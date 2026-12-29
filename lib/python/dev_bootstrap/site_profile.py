@@ -20,6 +20,8 @@ _PACKAGE_DIR = Path(__file__).resolve().parent.parent
 if str(_PACKAGE_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGE_DIR))
 
+__version__ = "1.4"
+
 # Re-export modules and primitives for backwards compatibility
 from dev_bootstrap import archive, merge, migration, paths, security
 from dev_bootstrap.archive import backup_sites, restore_sites, validate_archive_members
@@ -31,6 +33,7 @@ from dev_bootstrap.merge import (
     insertion_index,
     is_secret_template,
     key_of,
+    merge_skeletal_profile,
     merge_text,
     profile_templates,
     reject_repo_local_credentials,
@@ -78,6 +81,7 @@ from dev_bootstrap.security import (
 __all__ = [
     "SENSITIVE_MARKERS",
     "UserError",
+    "__version__",
     "archive",
     "assignment_value",
     "atomic_write",
@@ -108,6 +112,7 @@ __all__ = [
     "list_sites",
     "main",
     "merge",
+    "merge_skeletal_profile",
     "merge_text",
     "migrate_secrets",
     "migration",
@@ -368,6 +373,12 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
         "site", nargs="?", help="Site ID for initialization or Run N merge"
     )
     parser.add_argument(
@@ -388,6 +399,19 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Explicit external secrets file path",
     )
+    parser.add_argument(
+        "-M",
+        "--merge",
+        metavar="FILE",
+        type=Path,
+        help="Merge a skeletal configuration or secrets file onto the template",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Explicit destination file for merge output (use '-' for stdout)",
+    )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument(
         "-e",
@@ -400,10 +424,11 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument(
         "-s",
         "--secrets",
+        "--secret",
         nargs="?",
         const="",
         metavar="SITE",
-        help="Edit external secrets in $EDITOR",
+        help="Edit external secrets in $EDITOR (or target secrets when combined with --merge)",
     )
     actions.add_argument(
         "-v",
@@ -463,6 +488,10 @@ def selected_action_site(
 
 def main() -> int:
     try:
+        # Support "site-profile merge <file> [site]" subcommand alias
+        if len(sys.argv) > 1 and sys.argv[1] == "merge":
+            sys.argv[1] = "--merge"
+
         args = build_parser().parse_args()
         repo_root = find_repo_root()
         project = discover_project_name(repo_root)
@@ -487,6 +516,39 @@ def main() -> int:
 
         if args.backup is not None:
             backup_sites(args.backup or None, project, profile_root, secrets_root)
+            return 0
+
+        if args.merge is not None:
+            if (
+                args.edit is not None
+                or args.validate is not None
+                or args.migrate is not None
+                or args.backup is not None
+                or args.restore is not None
+                or args.path is not None
+                or args.list
+            ):
+                raise UserError(
+                    "--merge cannot be combined with actions other than --secret/--secrets."
+                )
+
+            is_secret = args.secrets is not None
+            action_site = args.secrets if (is_secret and args.secrets) else None
+            site = selected_action_site(args, action_site)
+
+            merge_skeletal_profile(
+                args.merge,
+                site,
+                repo_root,
+                project,
+                profile_root,
+                legacy_root,
+                secrets_root,
+                args.template,
+                args.output,
+                secret_file,
+                is_secret=is_secret,
+            )
             return 0
 
         for action in ("edit", "secrets", "validate", "migrate", "path"):

@@ -1,5 +1,6 @@
 ---
 name: toml-config-pattern
+version: "1.4"
 description: Standards and techniques for managing TOML configuration files, section layouts, table merging, comment preservation, and two-stage lifecycle operations in Bash and Python.
 ---
 
@@ -18,6 +19,13 @@ project-root/
 ```
 
 ## 2. Formatting & Syntax Standards
+- **Schema Versioning**: Every canonical upstream template declares a top-level `schema_version` before any table definitions:
+  ```toml
+  # Schema version: <MAJOR>.<SEQUENCE>
+  # Major: Breaking structural migrations requiring operator review
+  # Sequence: Backward-compatible additions and non-breaking tweaks
+  schema_version = "1.0"
+  ```
 - **Tables & Headers**: Place top-level simple keys before table definitions `[section]`.
 - **String Types**:
   - Double quotes `"value"` for strings requiring escape characters.

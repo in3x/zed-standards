@@ -263,8 +263,10 @@ site-profile [OPTIONS] [SITE]
 | Option | Description |
 | :--- | :--- |
 | `[SITE]` | Target site identifier for initialization or Run N merge. |
+| `-M, --merge <FILE> [SITE]` | Merge a skeletal configuration or secrets file onto the template, keeping structure/comments intact, using site data as authoritative, and marking removed fields with `### removed` (supports `merge <file>` subcommand syntax; combine with `--secret` to merge secrets). |
+| `-o, --output <FILE>` | Output merged configuration to an explicit destination path (use `-` for stdout preview). |
 | `-e, --edit [SITE]` | Open and edit active site configuration (`~/.config/<project>/site-conf/<site>/<project>.conf`) in `$EDITOR`. |
-| `-s, --secrets [SITE]` | Open and edit external secrets (`~/.config/<project>/secrets/<site>.toml`) in `$EDITOR`. |
+| `-s, --secrets, --secret [SITE]` | Open and edit external secrets (`~/.config/<project>/secrets/<site>.toml`) in `$EDITOR` (or target secrets when combined with `--merge`). |
 | `-p, --path [SITE]` | Print active filesystem paths for the current repository and site. |
 | `-l, --list` | List existing configured site profiles. |
 | `-v, --validate [SITE]` | Validate profile syntax, template completeness, and `0600` file permissions. |
@@ -274,7 +276,28 @@ site-profile [OPTIONS] [SITE]
 | `-t, --template <PATH>` | Explicit template file path override. |
 | `--site-conf <DIR>` | Explicit site configuration directory override. |
 | `--secrets-file <PATH>` | Explicit secrets file path override. |
+| `-V, --version` | Display installed version of `site-profile`. |
 | `-h, --help` | Show usage help. |
+
+#### Quick Guide: Config Merging & Schema Versions (AI;DR)
+
+**How Merging Works:**
+* **Template gives the structure**: Upstream comments, headers, order, and new fields stay pristine.
+* **Your values are authoritative**: What you put in your config stays in your config.
+* **Nothing is silently deleted**: If an old key drops out of the upstream template, it is kept and marked:
+  ```toml
+  ### removed [schema 1.4]
+  old_setting = "value"
+  ```
+* **Merge secrets the exact same way**: Add `--secret` (or `-s`):
+  ```bash
+  site-profile --merge my-secrets.toml --secret prod
+  ```
+
+**How Version Numbers Work (`MAJOR.SEQUENCE`):**
+Instead of confusing 3-number SemVer, templates and tools use a simple two-number scheme: `schema_version = "MAJOR.SEQUENCE"` (e.g. `1.4`):
+* **Same Major (`1.2 -> 1.4`)**: Safe. Only backward-compatible tweaks and new keys. Merges run unattended without breaking your machine.
+* **Major Bump (`1.x -> 2.0`)**: Breaking change. Something structural changed; `site-profile` warns you to review the diff before proceeding.
 
 ---
 
@@ -326,6 +349,7 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
 6. **Lean Invariants in `AGENTS.md` + On-Demand Skill Bundles**: Universal invariants are kept lean in `AGENTS.md` to conserve context window tokens, while specialized skills bundle complete, executable packaging recipes (`build-zipapp.sh`, clean-slate testing runbooks) summoned strictly on demand.
 7. **Deferred Technical Debt Tracking (`PROBLEMS-FOR-FUTURE-ME.md`)**: Repositories maintain an explicit, top-level dated log (`PROBLEMS-FOR-FUTURE-ME.md`) capturing intentional technical debt, transition workarounds, and future cleanup triggers directly alongside the codebase.
 8. **Workstation Dependency Auditing (`admin/dependencies.sh`)**: Maintains a strict boundary between target runtime artifacts (zero-dependency, stdlib only) and workstation developer tooling (managed user-mode tools: `tomlkit`, `ruff`, `jj`, `xorriso`).
+9. **Epoch-Sequence Versioning (`MAJOR.SEQUENCE`)**: Tools, skills, and config templates avoid 3-tier SemVer bikeshedding with a pragmatic two-number schema (`MAJOR.SEQUENCE`, e.g. `1.4`). Same major means backward-compatible unattended updates; bumped major signals a breaking boundary requiring human review.
 
 ---
 

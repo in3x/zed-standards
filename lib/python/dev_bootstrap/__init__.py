@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from . import archive, merge, migration, paths, secret, security, site_profile
 
+__version__ = "1.4"
+
 __all__ = [
+    "__version__",
     "archive",
     "merge",
     "migration",
@@ -16,4 +19,3 @@ __all__ = [
     "security",
     "site_profile",
 ]
-__version__ = "0.2.0"

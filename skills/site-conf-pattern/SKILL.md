@@ -1,5 +1,7 @@
 ---
 name: site-conf-pattern
+version: "1.4"
+requires_core: ">= 1.4"
 description: Standards and techniques for managing external site configurations and secrets under ~/.config/<project>/ using the global site-profile executable, deprecating repo-local site-conf/ and enforcing the zero-secret repository standard.
 ---
 
@@ -117,7 +119,36 @@ Every project adopting this pattern uses the global `site-profile` executable:
 
 ---
 
-## 6. Command/CLI Reference
+## 6. Template & Schema Versioning Standard (`MAJOR.SEQUENCE`)
+
+Downstream project configuration templates (`conf/<project>.conf`) adhere to the **`MAJOR.SEQUENCE`** versioning standard:
+
+```toml
+# Configuration Schema Version: <MAJOR>.<SEQUENCE>
+# Major: Breaking structural migrations requiring operator review
+# Sequence: Backward-compatible additions, new default keys, and fixes
+schema_version = "1.0"
+```
+
+### Versioning Rules & Merge Semantics
+1. **`SEQUENCE` bumps (`1.0 -> 1.1 -> 1.2`)**:
+   - Backward-compatible upstream changes (new optional fields, updated defaults, comment improvements).
+   - `site-profile` performs automated unattended merge and advances `site.schema_version` to the template version.
+2. **`MAJOR` bumps (`1.4 -> 2.0`)**:
+   - Breaking structural migrations (renamed keys without fallback, section re-architectures).
+   - `site-profile` emits a prominent warning alerting the operator to review breaking changes:
+     `[!] Warning: Major schema jump detected for '<site>' (1.x -> 2.0).`
+3. **Removed Fields & Sections**:
+   - When keys or sections present in the site config have been removed upstream, they are preserved and annotated with their removal epoch:
+     ```toml
+     ### removed [schema 1.4]
+     deprecated_option = "obsolete"
+     ```
+   - Running merges repeatedly never stacks duplicate `### removed` markers. If an element is re-added upstream, the marker automatically clears.
+
+---
+
+## 7. Command/CLI Reference
 
 The global executable is [`~/.local/bin/site-profile`](#localbin-site-profile), symlinked from `zed-standards/lib/python/dev_bootstrap/site_profile.py`. It uses only the Python standard library and requires Python 3.11+ for `tomllib`.
 
@@ -126,6 +157,9 @@ All commands run with the invoking **user's privileges**. Do not use `sudo`: roo
 | Exact syntax | Purpose and side effects |
 | :--- | :--- |
 | `site-profile <site>` | Run 1 initialization or Run N comment-preserving merge. Auto-discovers repo root, project name, and one template. Creates external profiles/secrets and `0600` merge backups as needed. |
+| `site-profile --merge <file> [<site>]` / `site-profile merge <file> [<site>]` / `site-profile -M <file> [<site>]` | Merge a skeletal configuration onto the template, keeping template comments and structure intact, taking authoritative data from the skeletal config, adding new template fields, and marking removed fields with `### removed`. Auto-infers `<site>` if omitted. |
+| `site-profile --merge <file> --secret [<site>]` / `site-profile merge <file> -s [<site>]` | Merge a skeletal secrets file onto `conf/secrets.toml`, enforcing `0700` parent and `0600` secret file permissions with timestamped `0600` backups on update. |
+| `site-profile --merge <file> -o -` | Preview merged configuration directly on stdout without creating or updating files on disk. |
 | `site-profile --template <template> <site>` / `site-profile -t <template> <site>` | Override template auto-discovery for initialization or merge. The explicit file must be a regular, non-secret file. |
 | `site-profile --site-conf-dir <profile-root> <site>` / `site-profile --site-conf <profile-root> <site>` | Override the profile root containing `<site>/` directories. Use only for an explicit external destination or an isolated local test; XDG remains the default. |
 | `site-profile --secrets-file <file> <site>` | Override the exact external secrets filename. Its parent directory is enforced as `0700` and the file as `0600`. |
@@ -137,12 +171,17 @@ All commands run with the invoking **user's privileges**. Do not use `sudo`: roo
 | `site-profile --restore <archive.tar.gz>` | Validate archive paths and file types, restore profiles/secrets without following archive links, overwrite matching files, and enforce all directory/file modes. The archive itself is enforced to `0600`. |
 | `site-profile --path [<site>]` | Print exact active filesystem paths for profiles and secrets. |
 | `site-profile --list` | List all existing site profiles (XDG and legacy). |
+| `site-profile -V` / `site-profile --version` | Display the installed version of `site-profile`. |
 
 Examples (substitute the angle-bracket values for the local environment):
 
 ```bash
 cd <project-root>
 site-profile <site>
+site-profile --merge <skeletal-config> [<site>]
+site-profile --merge <skeletal-secrets> --secret [<site>]
+site-profile merge <skeletal-config> [<site>]
+site-profile --merge <skeletal-config> -o -
 site-profile --template conf/<project>.conf <site>
 site-profile --validate <site>
 site-profile --secrets <site>
@@ -155,7 +194,7 @@ site-profile --list
 
 ---
 
-## 7. Migration Checklist for Legacy Repositories
+## 8. Migration Checklist for Legacy Repositories
 
 When migrating an older repository that still has in-repo wrappers:
 
@@ -180,7 +219,7 @@ ln -sfn /home/eric/Projects/zed-standards/skills .agents/skills
 
 ---
 
-## 8. Disaster Recovery & Workstation Migration Protocol
+## 9. Disaster Recovery & Workstation Migration Protocol
 
 With this pattern, moving to a new workstation or recovering from disaster is straightforward:
 

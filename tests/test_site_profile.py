@@ -290,6 +290,295 @@ class SiteProfileCliTests(unittest.TestCase):
         project_root = config_base / "demo"
         self.assertEqual(mode_of(project_root), 0o700)
 
+    def test_merge_skeletal_onto_template(self):
+        raw_template = """# ==============================================================================
+# vm-provisioner canonical upstream configuration template
+# ==============================================================================
+
+# --- Hypervisor connection ---------------------------------------------------
+driver = "truenas"
+
+[hypervisor]
+# Hypervisor API endpoint
+endpoint = "https://truenas.example.lan"
+verify_ssl = true
+timeout_sec = 30
+
+[storage]
+# Name label of the target Storage Repository
+sr_name = "Local storage"
+pool = "tank"
+dataset = "vms"
+
+[vm]
+name = "generic-vm"
+vcpus = 2
+memory_mb = 4096
+disk_gb = 64
+mac_address = "52:54:00:10:00:01"
+
+[packages]
+include = ["python3", "openssh-server", "ufw"]
+
+[hardening]
+enable_firewall = true
+"""
+        (self.conf / "demo.conf").write_text(raw_template, encoding="utf-8")
+
+        skeletal_file = self.root / "xo-xcpng.conf"
+        skeletal_file.write_text(
+            """driver = "xcpng"
+
+[hypervisor]
+endpoint = "https://192.168.21.99"
+verify_ssl = false
+timeout_sec = 30
+
+[storage]
+sr_name = "TrueNAS-VMs"      # or "Local storage"
+
+[vm]
+name = "xo-xcpng"
+vcpus = 4
+memory_mb = 4096
+disk_gb = 30                 # 30-40 GB recommended
+mac_address = "52:54:00:28:b4:8c"
+
+[packages]
+include = ["python3", "openssh-server", "ufw", "curl", "git", "sudo", "build-essential"]
+""",
+            encoding="utf-8",
+        )
+
+        # Merge using CLI subcommand alias: site-profile merge <skeletal_file> [site]
+        res = self.run_cli("merge", str(skeletal_file))
+        self.assert_success(res)
+
+        target = self.home / ".config" / "demo" / "site-conf" / "xo-xcpng" / "demo.conf"
+        self.assertTrue(target.is_file())
+        content = target.read_text(encoding="utf-8")
+
+        # Authoritative values updated
+        self.assertIn('driver = "xcpng"', content)
+        self.assertIn('endpoint = "https://192.168.21.99"', content)
+        self.assertIn("verify_ssl = false", content)
+        self.assertIn('sr_name = "TrueNAS-VMs"      # or "Local storage"', content)
+        self.assertIn('name = "xo-xcpng"', content)
+        self.assertIn("vcpus = 4", content)
+        self.assertIn("disk_gb = 30                 # 30-40 GB recommended", content)
+        self.assertIn('mac_address = "52:54:00:28:b4:8c"', content)
+        self.assertIn(
+            'include = ["python3", "openssh-server", "ufw", "curl", "git", "sudo", "build-essential"]',
+            content,
+        )
+
+        # Unmentioned template fields and comments preserved intact
+        self.assertIn(
+            "# vm-provisioner canonical upstream configuration template", content
+        )
+        self.assertIn("# Hypervisor API endpoint", content)
+        self.assertIn('pool = "tank"', content)
+        self.assertIn('dataset = "vms"', content)
+        self.assertIn("[hardening]", content)
+        self.assertIn("enable_firewall = true", content)
+
+        # Valid TOML syntax
+        parsed = tomllib.loads(content)
+        self.assertEqual(parsed["driver"], "xcpng")
+        self.assertEqual(parsed["storage"]["pool"], "tank")
+        self.assertEqual(parsed["vm"]["name"], "xo-xcpng")
+
+    def test_merge_new_elements_and_removed_indicator(self):
+        (self.conf / "demo.conf").write_text(
+            """driver = "truenas"
+[hypervisor]
+endpoint = "https://truenas.example.lan"
+new_feature_flag = true
+""",
+            encoding="utf-8",
+        )
+
+        skeletal_file = self.root / "legacy.conf"
+        skeletal_file.write_text(
+            """driver = "custom"
+[hypervisor]
+endpoint = "https://custom.lan"
+deprecated_option = "obsolete"
+""",
+            encoding="utf-8",
+        )
+
+        res = self.run_cli("--merge", str(skeletal_file), "my-legacy-site")
+        self.assert_success(res)
+
+        target = (
+            self.home
+            / ".config"
+            / "demo"
+            / "site-conf"
+            / "my-legacy-site"
+            / "demo.conf"
+        )
+        content = target.read_text(encoding="utf-8")
+
+        # Authoritative value
+        self.assertIn('driver = "custom"', content)
+        self.assertIn('endpoint = "https://custom.lan"', content)
+        # New element from template added
+        self.assertIn("new_feature_flag = true", content)
+        # Removed element from template marked with ### removed
+        self.assertIn('### removed\ndeprecated_option = "obsolete"', content)
+
+        # Test idempotency: re-running merge does not duplicate ### removed
+        res2 = self.run_cli("my-legacy-site")
+        self.assert_success(res2)
+        content2 = target.read_text(encoding="utf-8")
+        self.assertEqual(content2.count("### removed"), 1)
+
+    def test_merge_stdout_preview(self):
+        skeletal_file = self.root / "preview.conf"
+        skeletal_file.write_text('title = "preview"\n', encoding="utf-8")
+
+        res = self.run_cli("--merge", str(skeletal_file), "-o", "-")
+        self.assert_success(res)
+        self.assertIn('title = "preview"', res.stdout)
+        self.assertIn("[server]", res.stdout)
+        self.assertFalse(
+            (self.home / ".config" / "demo" / "site-conf" / "preview").exists()
+        )
+
+    def test_merge_secrets_with_template(self):
+        # Template has comments and placeholders
+        (self.conf / "secrets.toml").write_text(
+            """# Canonical Upstream Secrets Template
+# API token for administrative calls
+api_token = "REPLACE_ME"
+
+# Webhook signing key
+webhook_secret = ""
+""",
+            encoding="utf-8",
+        )
+
+        skeletal_secrets = self.root / "skeletal-secrets.toml"
+        skeletal_secrets.write_text(
+            """api_token = "super-secret-token"
+custom_key = "extra-value"
+""",
+            encoding="utf-8",
+        )
+
+        # Merge using --merge and --secret
+        res = self.run_cli("--merge", str(skeletal_secrets), "--secret", "prod-cluster")
+        self.assert_success(res)
+
+        secret_target = self.home / ".config" / "demo" / "secrets" / "prod-cluster.toml"
+        self.assertTrue(secret_target.is_file())
+        self.assertEqual(mode_of(secret_target), 0o600)
+        self.assertEqual(mode_of(secret_target.parent), 0o700)
+
+        content = secret_target.read_text(encoding="utf-8")
+        self.assertIn("# Canonical Upstream Secrets Template", content)
+        self.assertIn('api_token = "super-secret-token"', content)
+        self.assertIn('webhook_secret = ""', content)
+        self.assertIn('### removed\ncustom_key = "extra-value"', content)
+
+        # Update existing secret with another skeletal merge and verify backup
+        update_secrets = self.root / "update-secrets.toml"
+        update_secrets.write_text(
+            """webhook_secret = "new-webhook-key"\n""", encoding="utf-8"
+        )
+        res2 = self.run_cli("merge", str(update_secrets), "--secret", "prod-cluster")
+        self.assert_success(res2)
+
+        content2 = secret_target.read_text(encoding="utf-8")
+        self.assertIn('api_token = "super-secret-token"', content2)
+        self.assertIn('webhook_secret = "new-webhook-key"', content2)
+        backups = list(secret_target.parent.glob("prod-cluster.toml.bak-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(mode_of(backups[0]), 0o600)
+
+    def test_merge_rejects_incompatible_flags(self):
+        skeletal_file = self.root / "sample.conf"
+        skeletal_file.write_text('title = "sample"\n', encoding="utf-8")
+
+        res = self.run_cli("--merge", str(skeletal_file), "--edit", "prod")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("cannot be combined with actions other than", res.stderr)
+
+    def test_version_flag(self):
+        res = self.run_cli("-V")
+        self.assert_success(res)
+        self.assertIn("site-profile 1.4", res.stdout)
+
+        res2 = self.run_cli("--version")
+        self.assert_success(res2)
+        self.assertIn("site-profile 1.4", res2.stdout)
+
+    def test_schema_version_advancement_and_versioned_removal_tag(self):
+        (self.conf / "demo.conf").write_text(
+            """schema_version = "1.4"
+driver = "truenas"
+[server]
+port = 80
+""",
+            encoding="utf-8",
+        )
+
+        skeletal_file = self.root / "old_site.conf"
+        skeletal_file.write_text(
+            """schema_version = "1.2"
+driver = "xcpng"
+[server]
+port = 8080
+deprecated_flag = "old"
+""",
+            encoding="utf-8",
+        )
+
+        res = self.run_cli("--merge", str(skeletal_file), "prod-node")
+        self.assert_success(res)
+
+        target = (
+            self.home / ".config" / "demo" / "site-conf" / "prod-node" / "demo.conf"
+        )
+        content = target.read_text(encoding="utf-8")
+
+        # Schema version was advanced to template version
+        self.assertIn('schema_version = "1.4"', content)
+        # Removed field was tagged with [schema 1.4]
+        self.assertIn('### removed [schema 1.4]\ndeprecated_flag = "old"', content)
+
+        # Re-running merge preserves the versioned removal tag without stacking
+        res2 = self.run_cli("prod-node")
+        self.assert_success(res2)
+        content2 = target.read_text(encoding="utf-8")
+        self.assertEqual(content2.count("### removed"), 1)
+
+    def test_major_schema_jump_warning(self):
+        (self.conf / "demo.conf").write_text(
+            """schema_version = "2.0"
+[server]
+port = 80
+""",
+            encoding="utf-8",
+        )
+
+        site_dir = self.home / ".config" / "demo" / "site-conf" / "v1-node"
+        site_dir.mkdir(parents=True)
+        (site_dir / "demo.conf").write_text(
+            """schema_version = "1.5"
+[server]
+port = 8080
+""",
+            encoding="utf-8",
+        )
+
+        res = self.run_cli("v1-node")
+        self.assert_success(res)
+        self.assertIn("Major schema jump detected", res.stderr)
+        self.assertIn("1.5 -> 2.0", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
