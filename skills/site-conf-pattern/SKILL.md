@@ -194,26 +194,71 @@ site-profile --list
 
 ---
 
-## 8. Migration Checklist for Legacy Repositories
+## 8. Repository Modernization & Transition Runbook
 
-When migrating an older repository that still has in-repo wrappers:
+Use this runbook to upgrade an older repository to the current zero-secret XDG and schema-versioned merge standard.
 
+### Monotonic Versioning Lifecycle: Automatic vs. Explicit
+
+| Layer | Increment Type | Mechanism & Responsibility |
+| :--- | :--- | :--- |
+| **Upstream Template** (`conf/<project>.conf`) | **Explicit** | When authoring changes in git: <br>• Backward-compatible addition/tweak $\rightarrow$ bump sequence (`1.0` $\rightarrow$ `1.1`). <br>• Breaking structural rewrite $\rightarrow$ bump major (`2.0`). |
+| **Site Configs** (`~/.config/<project>/site-conf/`) | **Automatic** | `site-profile <site>` or `site-profile --merge`: <br>Automatically reads the template version and advances `schema_version` in the site config. **Operators never edit this number manually.** |
+| **Platform Tooling** (`site-profile`, `dev_bootstrap`) | **Explicit** | Hardcoded `__version__ = "1.4"`. Increments when platform CLI capabilities land. |
+| **Skills Frontmatter** (`skills/*/SKILL.md`) | **Explicit** | Hardcoded `version: "1.4"`. Increments when architectural runbooks evolve. |
+
+---
+
+### Step-by-Step Repository Modernization Checklist
+
+#### 1. Remove Legacy In-Repo Wrappers
+Older repositories often included repository-local copies of `site-profile`. Delete them so the global executable (`~/.local/bin/site-profile`) is always used:
 ```bash
-# 1. Remove legacy wrappers
-rm -f admin/site-profile.sh admin/site-profile.py admin/merge-toml.py
-
-# 2. Migrate any existing secrets
 cd <project-root>
+rm -f admin/site-profile.sh admin/site-profile.py admin/merge-toml.py
+```
+
+#### 2. Stamp the Upstream Template
+Open `conf/<project>.conf` and add `schema_version = "1.0"` at the top (before table headers):
+```toml
+# Configuration Schema Version: <MAJOR>.<SEQUENCE>
+schema_version = "1.0"
+
+# ... rest of canonical template ...
+```
+
+#### 3. Migrate Any In-Repo Secrets
+If the repository still has legacy in-repo credentials (`site-conf/<site>/api-token` or `site-conf/<site>/secrets.toml`):
+```bash
 site-profile --migrate <site>
+```
+This extracts secrets into `~/.config/<project>/secrets/<site>.toml` (`0600`) and removes credentials from the git worktree.
 
-# 3. Verify paths and permissions
-site-profile --path <site>
+#### 4. Run the Authoritative Merge
+Run the global `site-profile` against the site profile:
+```bash
+site-profile <site>
+```
+What happens automatically:
+1. Backs up existing config to `<file>.bak-<timestamp>` (`0600`).
+2. Adopts upstream template structure, comments, and section layout.
+3. Automatically stamps `schema_version = "1.0"` into the site config.
+4. Preserves all concrete operator values (IPs, MACs, custom overrides).
+5. Annotates any removed fields with `### removed [schema 1.0]` right above the field.
+
+#### 5. Verify Permissions & Integrity
+```bash
 site-profile --validate <site>
+site-profile -V
+```
 
-# 4. Add site-conf/ to .gitignore if present
+#### 6. Workspace Hygiene
+Ensure the repository ignores legacy `site-conf/` and symlinks skills:
+```bash
+# Add site-conf/ to .gitignore if present
 echo "site-conf/" >> .gitignore
 
-# 5. Ensure .agents/skills is symlinked
+# Verify .agents/skills is symlinked
 ln -sfn /home/eric/Projects/zed-standards/skills .agents/skills
 ```
 
