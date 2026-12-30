@@ -37,10 +37,15 @@ python3 /home/eric/Projects/knowledge-wiki/pipeline/search.py --tool <tool-name>
 1. Always call `wiki_search` (or the CLI above) before answering a
    "what's the rule / how do I / what does X do" question about anything in
    `~/Projects` — do not answer from memory.
-2. Report results with their `path:line` citations so the user can click
-   through. Prefer `constraints` and `conventions` for rule questions,
+2. Keep the reply short: answer the question in 2-5 sentences, then list the
+   `path:line` citations (one per line) so the user can click through. Do
+   NOT paste the returned passages back into your reply — the tool output
+   already carries them; quoting them again just floods the panel. Use
+   `n: 3` and a `category` filter when you know which kind of answer you
+   need; use `chunks: true` only when entities have nothing relevant.
+3. Prefer `constraints` and `conventions` for rule questions,
    `commands`/`wiki_tool` for CLI questions, `definitions` for terms.
-3. If nothing is found, say so and fall back to reading the source files
+4. If nothing is found, say so and fall back to reading the source files
    directly.
 4. To rebuild the index after changing sources:
    `/home/eric/Projects/knowledge-wiki/pipeline/wiki-rebuild.sh`
