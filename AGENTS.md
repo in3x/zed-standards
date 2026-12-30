@@ -84,7 +84,7 @@
 - **Python Linting**: Run `/home/eric/.local/bin/ruff` (never bare `ruff`); load [`ruff-linting`](.agents/skills/ruff-linting/SKILL.md) for check/format runs.
 - **Tracking Logs**: On `"queue standard: <details>"`, `"sync queue: <details>"`, `"drain the queue"`, `"sync standards"`, `"problem for future me: <details>"`, `"defer to future me: <details>"`, `"Anti-pattern: <description>"`, or `"That is an anti-pattern"`, load [`repo-logs`](.agents/skills/repo-logs/SKILL.md). Do not silently log ambiguous deferrals.
 
-- **Adversarial & Security Testing**: When writing, refactoring, or auditing tests under `tests/security/` (HMAC tamper tests, nonce replays, parser/shell-injection fuzzing, or concurrency/memory stress tests), load [`adversarial-testing`](.agents/skills/adversarial-testing/SKILL.md). Verify `RUN_ADVERSARIAL_TESTS=1` gating, named target VM resolution (`target-switch` / `jj` `target` remote) with live SSH reachability check, ephemeral keys, non-destructive canaries, and zero hardcoded infrastructure before running `"ship it"`.
+- **Defensive & Hardening Testing**: When writing, refactoring, or auditing tests under `tests/security/` (HMAC integrity checks, token expiration, parser literal sanitization, or concurrency stability tests), load [`defensive-testing`](.agents/skills/defensive-testing/SKILL.md). Verify `RUN_SECURITY_TESTS=1` (or `RUN_ADVERSARIAL_TESTS=1`) gating, named target VM resolution (`target-switch` / `jj` `target` remote) with live SSH reachability check, ephemeral keys, non-destructive canaries, and zero hardcoded infrastructure before running `"ship it"`.
 
 ## Domain Standards & Specialized Skill Index
 Detailed execution runbooks, build scripts, packaging templates, and merge algorithms are encapsulated within specialized Agent Skills. When executing tasks in these domains, consult the matching skill:
@@ -103,5 +103,5 @@ Detailed execution runbooks, build scripts, packaging templates, and merge algor
   Adhere to the [`ruff-linting`](.agents/skills/ruff-linting/SKILL.md) skill for `/home/eric/.local/bin/ruff` check and format passes.
 - **Short-Horizon Queue, Deferred Debt & Anti-Patterns:**
   Adhere to the [`repo-logs`](.agents/skills/repo-logs/SKILL.md) skill for `STANDARDS-QUEUE.md`, `PROBLEMS-FOR-FUTURE-ME.md`, and `docs/anti-patterns.md`.
-- **Adversarial & Security Regression Testing:**
-  Adhere to the [`adversarial-testing`](.agents/skills/adversarial-testing/SKILL.md) skill. Enforces explicit `RUN_ADVERSARIAL_TESTS=1` opt-in gating, named target VM resolution with live SSH reachability verification, ephemeral/dummy HMAC secrets, non-destructive injection canaries, bounded concurrency stress limits, and `<working-vm-host>` documentation hygiene for public repositories.
+- **Defensive Security & Regression Testing:**
+  Adhere to the [`defensive-testing`](.agents/skills/defensive-testing/SKILL.md) skill. Enforces explicit `RUN_SECURITY_TESTS=1` (or `RUN_ADVERSARIAL_TESTS=1`) opt-in gating, named target VM resolution with live SSH reachability verification, ephemeral/dummy HMAC secrets, non-destructive validation canaries, bounded concurrency limits, and `<sacrificial-vm-host>` documentation hygiene for public repositories.
