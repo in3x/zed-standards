@@ -23,16 +23,23 @@ This file tracks deferred technical debt, transition migrations, and future clea
 
 ---
 
-### [2026-12-30] Universal Template & Configuration Merge Framework (`dev_bootstrap.merge`)
+### [2026-12-30] Administrative Lifecycle Standards: Install vs Deploy vs Migrate & Fail-Closed Startup Gate
 
-- **Context**: Several repositories (`updates-notify`, `ntfy-config`, etc.) attempt to implement ad-hoc configuration file merges in Bash (e.g. inside `deploy.sh`), leading to repetitive, brittle Bash code that mishandles scoping, clobbers live secrets, and misplaces schema version headers.
-- **The Vision**:
-  Centralize the comment-preserving, template-driven merge engine in `zed-standards` (`lib/python/dev_bootstrap/merge.py`) and expose it as a reusable CLI and library:
-  1. **Template as Structural Skeleton**: The upstream template under `conf/` dictates the AST, section order, comments, docstrings, and line 1 `SCHEMA_VERSION`.
-  2. **Config as Authoritative Data**: The live `.conf` / site profile supplies the actual values. Live credentials (tokens, secrets, topics) can never be overwritten by template defaults or placeholders.
-  3. **New & Removed Key Semantics**:
-     - New keys introduced in the template are placed in their proper logical section with upstream defaults or empty quotes ("").
-     - Obsolete keys present in the config but removed from the template are retained and annotated with `### removed [schema X]`.
-  4. **Headless / Deployment Mode**: Allow `site-profile --merge <template> <target>` to run headlessly as root during node deployment (e.g., merging into `/etc/<app>/99-local.conf`) without assuming operator user XDG paths.
-- **Why Deferred**: `updates-notify`'s `deploy.sh` has an immediate surgical patch in place, allowing deployments to proceed while central platform tooling is planned.
-- **Trigger for Future Me**: When refactoring project deployment scripts (`deploy.sh`) to delegate config migration to Python, or when extending `site-profile` for general system config drop-ins.
+- **Context & Problem**: Administrative and deployment scripts (`install.py`, `deploy.sh`) frequently conflate stateless binary installation with stateful operational deployment and data/schema migrations. When an upgrade involves data or configuration schema changes, performing migrations blindly inside an installer causes split-brain crashes or clobbers live credentials. Conversely, omitting migrations causes runtime failures if operators forget to run migration steps.
+- **The Standard for Future Me**:
+  1. **Lifecycle Role Boundaries**:
+     - **`install` (Stateless Artifact Payload)**: Builds/copies binaries (`/opt/<app>/` or `~/.local/`), symlinks entrypoints to `/usr/local/bin/`, installs OS dependencies. Never mutates live operational data or converts configuration formats on disk.
+     - **Pre-flight Schema Audit**: `install` inspects active disk state (e.g. `/etc/<app>/`); if on-disk `SCHEMA_VERSION` is older than required by the newly installed binary, it emits an unmistakable warning:
+       `[!] ATTENTION: Stale configuration schema detected on disk (schema X.Y < required Z.W).`
+       `    Run 'deploy.sh --migrate' to upgrade configuration before starting services.`
+     - **`deploy --migrate` (Explicit Migration & Activation)**: Dedicated migration flag/subcommand. Creates timestamped 0600 backups, runs schema transformations, advances on-disk `SCHEMA_VERSION`, and restarts services.
+  2. **Universal Merge Engine (`dev_bootstrap.merge`)**:
+     - Template under `conf/` provides the AST/skeleton (section order, comments, docstrings, and line 1 `SCHEMA_VERSION`).
+     - Config on disk provides authoritative data (live credentials, topics, tokens).
+     - New keys inserted with defaults/empty quotes (`""`); removed keys marked `### removed [schema X]`.
+  3. **Fail-Closed Runtime Startup Gate**:
+     - Daemons and CLI entrypoints must validate `SCHEMA_VERSION` on startup.
+     - If on-disk schema version < runtime required schema version, the process refuses to start, logs an actionable fatal error, and exits immediately (`sys.exit(2)`).
+     - This gate foolproofs the pipeline: distracted operators or automated tools cannot accidentally run against stale/unmigrated data or skip migration steps.
+- **Why Deferred**: Immediate surgical patches are in place for `updates-notify`; formalizing this lifecycle is part of the planned platform tooling refactor in `zed-standards`.
+- **Trigger for Future Me**: When implementing the universal merge framework in `dev_bootstrap` and refactoring `deploy.sh` across fleet repositories.
