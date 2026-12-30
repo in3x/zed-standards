@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import tarfile
 import tempfile
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .paths import resolve_xdg_root
@@ -42,7 +42,7 @@ def backup_sites(
     xdg_root = resolve_xdg_root(project)
     out_dir = Path(output).expanduser() if output else xdg_root / "backups"
     ensure_dir(out_dir, 0o700)
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")  # noqa: UP017
     descriptor, archive_name = tempfile.mkstemp(
         dir=out_dir, prefix=f"{project}-sites-{timestamp}-", suffix=".tar.gz"
     )

@@ -10,7 +10,7 @@ import argparse
 import os
 import shutil
 import sys
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -288,7 +288,7 @@ def link_global() -> int:
         global_agents.symlink_to(SOURCE_AGENTS)
         print(f"    [+] Refreshed: {global_agents} -> {SOURCE_AGENTS}")
     elif global_agents.exists():
-        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")  # noqa: UP017
         bak_file = global_agents.with_name(f"AGENTS.md.bak.{ts}")
         print(f"    [!] Notice: {global_agents} is an existing regular file.")
         print(f"        Backing up to {bak_file.name} before replacing with symlink.")
