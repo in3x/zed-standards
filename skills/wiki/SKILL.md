@@ -1,0 +1,47 @@
+---
+name: wiki
+description: Search the extracted knowledge base (skills, AGENTS.md, docs, READMEs, CLI surfaces from ~/Projects) with cited results. Use when the user asks about project conventions, constraints, definitions, procedures, or a tool's CLI options. Invoked in Zed as /knowledge-wiki:wiki <query>.
+---
+
+# knowledge-wiki
+
+A BM25 index over everything under `~/Projects` (all repos, including
+`zed-standards` skills and this repo) lives at
+`/home/eric/Projects/knowledge-wiki/data/knowledge_entities.jsonl` (knowledge:
+definitions, conventions, procedures, commands, constraints, references) and
+`/home/eric/Projects/knowledge-wiki/data/entities_code.jsonl` (extracted CLI
+surfaces). Each record carries `sources` with `path` + `lines` — always cite
+those.
+
+## How to query
+
+The `knowledge-wiki` MCP context server (registered in
+`/home/eric/Projects/knowledge-wiki/.zed/settings.json`) exposes two tools:
+
+- `wiki_search {query, category?, n?}` — ranked entities as text with
+  `path:line` citations. `category` is one of `definitions`, `conventions`,
+  `procedures`, `commands`, `constraints`, `references`.
+- `wiki_tool {tool}` — full extracted CLI record (subcommands, flags,
+  defaults, help) for one tool, e.g. `wiki_tool {tool: "ntfy-manager.py"}`.
+
+If the MCP tools are unavailable, run the same query from the shell:
+
+```bash
+python3 /home/eric/Projects/knowledge-wiki/pipeline/search.py "<query>" --n 10
+python3 /home/eric/Projects/knowledge-wiki/pipeline/search.py "<query>" --category constraints --json
+python3 /home/eric/Projects/knowledge-wiki/pipeline/search.py --tool <tool-name>
+```
+
+## Rules
+
+1. Always call `wiki_search` (or the CLI above) before answering a
+   "what's the rule / how do I / what does X do" question about anything in
+   `~/Projects` — do not answer from memory.
+2. Report results with their `path:line` citations so the user can click
+   through. Prefer `constraints` and `conventions` for rule questions,
+   `commands`/`wiki_tool` for CLI questions, `definitions` for terms.
+3. If nothing is found, say so and fall back to reading the source files
+   directly.
+4. To rebuild the index after changing sources:
+   `/home/eric/Projects/knowledge-wiki/pipeline/wiki-rebuild.sh`
+   (env `CORPUS`, `MODEL`; `--no-model` for deterministic stages only).
