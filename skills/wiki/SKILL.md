@@ -5,22 +5,22 @@ description: Search the extracted knowledge base (skills, AGENTS.md, docs, READM
 
 # knowledge-wiki
 
-A BM25 index over everything under `~/Projects` (all repos, including
+A full-text index over everything under `~/Projects` (all repos, including
 `zed-standards` skills and this repo) lives at
-`/home/eric/Projects/knowledge-wiki/data/knowledge_entities.jsonl` (knowledge:
-definitions, conventions, procedures, commands, constraints, references) and
-`/home/eric/Projects/knowledge-wiki/data/entities_code.jsonl` (extracted CLI
-surfaces). Each record carries `sources` with `path` + `lines` — always cite
-those.
+`/home/eric/Projects/knowledge-wiki/data/wiki.db` — a SQLite FTS5 database built
+by `pipeline/index.py` from the chunks and entity JSONL under `data/`.
+Search results return the full source passage plus a `path:line` citation —
+always cite those; do not re-read the file just to confirm what the passage says.
 
 ## How to query
 
 The `knowledge-wiki` MCP context server (registered in
 `/home/eric/Projects/knowledge-wiki/.zed/settings.json`) exposes two tools:
 
-- `wiki_search {query, category?, n?}` — ranked entities as text with
-  `path:line` citations. `category` is one of `definitions`, `conventions`,
-  `procedures`, `commands`, `constraints`, `references`.
+- `wiki_search {query, category?, repo?, n?}` — ranked entities (and raw
+  chunks) as text, each with the full source passage and `path:line` citation.
+  `category` is one of `definitions`, `conventions`, `procedures`, `commands`,
+  `constraints`, `references`; `repo` scopes to one top-level project.
 - `wiki_tool {tool}` — full extracted CLI record (subcommands, flags,
   defaults, help) for one tool, e.g. `wiki_tool {tool: "ntfy-manager.py"}`.
 
@@ -44,4 +44,6 @@ python3 /home/eric/Projects/knowledge-wiki/pipeline/search.py --tool <tool-name>
    directly.
 4. To rebuild the index after changing sources:
    `/home/eric/Projects/knowledge-wiki/pipeline/wiki-rebuild.sh`
-   (env `CORPUS`, `MODEL`; `--no-model` for deterministic stages only).
+   (env `CORPUS`, `MODEL`; `--no-model` for deterministic stages only). The
+   rebuild ends by packing everything into `data/wiki.db` via
+   `pipeline/index.py`.
