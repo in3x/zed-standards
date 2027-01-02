@@ -48,6 +48,15 @@ This file tracks deferred technical debt, transition migrations, and future clea
 
 ---
 
+### [2027-01-02] Open architecture decision: distributing code to isolated client machines
+
+- **Context**: Future work likely involves client-specific machines plus the local dev host, each running its own agent with its own API key (billing isolation). The two domains may have no direct network connection; GitHub has been the bridge, with Wormhole as the only credential-safe alternative. Candidate transports: direct SSH peer remote (if a path opens), `jj git bundle` artifacts over a Syncthing-synced drop folder (bundles + reports only — never live-synced working copies, see `docs/anti-patterns.md` #8), or GitHub as durable public archive.
+- **Why Deferred**: No audience/client commitments yet; solving this now is premature. The immediate need is just to get work done and tested across machines without shipping to GitHub (`"test it"` / `"retrieve from test"` already cover this via the `target` remote).
+- **Open questions for Future Me**: (1) Should client-specific code ever touch public `main@origin`, or should client shipping use a separate remote/bookmark so "shipped" ≠ "public"? (2) Is the anti-patterns doc duplicated in both `bag-of-parts` and `bag-of-skills` intentionally, or should one become canonical with the other linking to it?
+- **Trigger**: First actual client engagement, or any need to move code between machines without a network path.
+
+---
+
 ### [2027-01-02] Synchronize the updates-notify deploy/merge with the bag-of-parts lifecycle standard
 
 - **Issue**: `updates-notify` has a partial in-repo update of its `deploy.sh` / config merge (`src/updates_notify/deploy_config.py`, `tests/test_reboot_config.py`) that predates the split. It has not been synced down to the `admin-lifecycle` standard yet.

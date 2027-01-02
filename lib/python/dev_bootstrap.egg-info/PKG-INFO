@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: dev-bootstrap
+Version: 0.2.0
+Summary: Zed Standards & Developer Platform Library
+Author-email: Eric <eric@in3x.io>
+License: MIT
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown

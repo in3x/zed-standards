@@ -1,0 +1,3 @@
+[console_scripts]
+diceware = dev_bootstrap.secret:main
+site-profile = dev_bootstrap.site_profile:main
