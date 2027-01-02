@@ -307,7 +307,7 @@ Instead of confusing 3-number SemVer, templates and tools use a simple two-numbe
 * **Same Major (`1.2 -> 1.4`)**: Safe. Only backward-compatible tweaks and new keys. Merges run unattended without breaking your machine.
 * **Major Bump (`1.x -> 2.0`)**: Breaking change. Something structural changed; `site-profile` warns you to review the diff before proceeding.
 
-👉 **Transitioning an older project?** Follow the step-by-step [Repository Modernization Runbook](skills/site-conf-pattern/SKILL.md#8-repository-modernization--transition-runbook).
+👉 **Transitioning an older project?** Follow the step-by-step Repository Modernization Runbook in the `site-conf-pattern` skill (in `bag-of-skills/skills/site-conf-pattern/SKILL.md`, §8).
 
 ---
 

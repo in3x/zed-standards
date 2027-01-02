@@ -163,7 +163,7 @@ if command -v jj >/dev/null 2>&1; then
     jj_ver=$(jj --version | awk '{print $2}')
     log_item "Tool" "jj (Jujutsu)" "OK" "v$jj_ver"
 else
-    log_item "Tool" "jj (Jujutsu)" "MISSING" "VCS required per zed-standards"
+    log_item "Tool" "jj (Jujutsu)" "MISSING" "VCS required per bag-of-parts standards"
     MISSING_USER+=("jj")
     ALL_SATISFIED=false
 fi

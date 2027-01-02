@@ -37,7 +37,8 @@ The most common cause of high API bills is forgetting to switch models and accid
 
 **Flip the default failure mode from spending money to saving money:**
 
-1. **Set a Low-Cost Default in Zed** (`Ctrl+,` $ightarrow$ Open Settings):
+1. **Set a Low-Cost Default in Zed** (`Ctrl+,` $
+ightarrow$ Open Settings):
    ```json
    {
      "assistant": {
@@ -50,7 +51,8 @@ The most common cause of high API bills is forgetting to switch models and accid
    ```
    *Result*: 90% of daily programming—surgical edits, formatting, test loops, and git/jj commits—runs on `codestral` automatically.
 
-2. **Add a Rapid Model Switch Shortcut** (`Ctrl+K Ctrl+S` $ightarrow$ Open Keymap):
+2. **Add a Rapid Model Switch Shortcut** (`Ctrl+K Ctrl+S` $
+ightarrow$ Open Keymap):
    ```json
    [
      {
@@ -77,14 +79,15 @@ Any Windows application can natively browse, read, and write WSL files:
 
 1. Open Windows File Explorer (`Win + E`).
 2. Navigate to `\\wsl.localhost\Ubuntu\home\eric\Projects`.
-3. Right-click `Projects` $ightarrow$ **"Pin to Quick Access"**.
+3. Right-click `Projects` $
+ightarrow$ **"Pin to Quick Access"**.
 4. When attaching files or directories in Gemini desktop/web, select your project straight from the Quick Access sidebar.
 
 ### Pipe Context from WSL to Windows Clipboard (`clip.exe`)
 From any WSL terminal, pipe file contents or diffs directly to the Windows clipboard:
 ```bash
 # Copy a file to Windows clipboard:
-cat skills/site-conf-pattern/SKILL.md | clip.exe
+cat ~/.agents/skills/site-conf-pattern/SKILL.md | clip.exe
 
 # Copy your active uncommitted diff:
 jj --no-pager diff | clip.exe
