@@ -352,6 +352,7 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
 7. **Deferred Technical Debt Tracking (`PROBLEMS-FOR-FUTURE-ME.md`)**: Repositories maintain an explicit, top-level dated log (`PROBLEMS-FOR-FUTURE-ME.md`) capturing intentional technical debt, transition workarounds, and future cleanup triggers directly alongside the codebase.
 8. **Workstation Dependency Auditing (`admin/dependencies.sh`)**: Maintains a strict boundary between target runtime artifacts (zero-dependency, stdlib only) and workstation developer tooling (managed user-mode tools: `tomlkit`, `ruff`, `jj`, `xorriso`).
 9. **Epoch-Sequence Versioning (`MAJOR.SEQUENCE`)**: Tools, skills, and config templates avoid 3-tier SemVer bikeshedding with a pragmatic two-number schema (`MAJOR.SEQUENCE`, e.g. `1.4`). Same major means backward-compatible unattended updates; bumped major signals a breaking boundary requiring human review.
+10. **Token Efficiency & Hybrid AI Workflow**: The "Director & Actor" model eliminates token anxiety: flat-rate subscriptions (e.g. Gemini on Windows) handle open-ended ideation and documentation for $0 incremental cost, while pay-per-token models (`codestral-latest` in Zed/WSL) handle surgical code execution and commits. See [`docs/token-efficiency-guide.md`](docs/token-efficiency-guide.md).
 
 ---
 
