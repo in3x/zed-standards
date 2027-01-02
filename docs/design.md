@@ -41,17 +41,18 @@ Instead of attempting to sync files back to the Windows host or requiring manual
 
 ```
 ~/Projects/
-├── zed-standards/                 # Canonical upstream standards repository
+├── bag-of-skills/                 # Canonical upstream skills/spec repository
 │   ├── AGENTS.md
 │   └── skills/
 │       ├── package-scaffolding/
 │       ├── script-conventions/
 │       └── ...
+├── bag-of-parts/                  # Canonical upstream runtime tooling repository
+│   └── lib/                       # Shared platform libraries
 └── target-project/                # Any active development repository
-    ├── AGENTS.md                  -> symlink to ~/Projects/zed-standards/AGENTS.md
-    ├── .agents/skills/
-    │   ├── package-scaffolding/   -> symlink to ~/Projects/zed-standards/skills/package-scaffolding
-    │   └── ...
+    ├── AGENTS.md                  -> symlink to ~/Projects/bag-of-skills/AGENTS.md
+    ├── .agents/skills            -> symlink to ~/Projects/bag-of-skills/skills
+    └── ...
     └── .git/info/exclude          # Excludes AGENTS.md and .agents/ from version control
 ```
 
@@ -62,7 +63,7 @@ Instead of attempting to sync files back to the Windows host or requiring manual
 2. **Zero Windows Host Overhead**:
    Developers do not need to install PowerShell scripts, configure Windows paths, or maintain duplicate copies of markdown files on the Windows filesystem.
 3. **Instant Upstream Propagation**:
-   When `zed-standards` is updated (`jj git fetch` or `git pull`) on the remote VM, all linked projects immediately inherit updated skills and instructions without reinstallation.
+   When `bag-of-skills` is updated (`jj git fetch` or `git pull`) on the remote VM, all linked projects immediately inherit updated skills and instructions without reinstallation.
 4. **Clean Working Copy (No Team Pollution)**:
    Personal standards symlinks must never be pushed to shared upstream repositories. By automatically appending `.agents/` and `AGENTS.md` to `.git/info/exclude`, the files remain untracked and invisible to `jj status` and `git status` without altering shared `.gitignore` files.
 
@@ -70,14 +71,14 @@ Instead of attempting to sync files back to the Windows host or requiring manual
 
 ## 3. Instruction Lifecycle & Collision Handling
 
-When applying `zed-standards` to a target repository:
+When applying `bag-of-skills` / `bag-of-parts` to a target repository:
 
 1. **Skills (`.agents/skills/`)**:
    - Every skill is directory-isolated (`.agents/skills/<skill-name>/`).
-   - The installer creates the directory and creates symlinks for each skill found in `zed-standards/skills/*`.
+   - The bag-of-skills installer creates `.agents/skills` as a single directory symlink to `bag-of-skills/skills`.
    - Existing project-specific skills are preserved without collision.
 2. **Instructions (`AGENTS.md`)**:
-   - **Scenario A (No existing `AGENTS.md`)**: Symlink `AGENTS.md -> ~/Projects/zed-standards/AGENTS.md`.
+   - **Scenario A (No existing `AGENTS.md`)**: Symlink `AGENTS.md -> ~/Projects/bag-of-skills/AGENTS.md`.
    - **Scenario B (Existing `AGENTS.md`)**: The installer respects existing repository instructions and leaves the file untouched.
 3. **Version Control Safety**:
    - Target `.git/info/exclude` is automatically updated with `.agents/` and `AGENTS.md`.
@@ -90,27 +91,28 @@ When applying `zed-standards` to a target repository:
 To minimize startup friction on a newly cloned target Linux machine (whether it is a dev VM, SSH server, cloud instance, or physical server), a two-phase bootstrap pattern is executed **locally on that host**:
 
 1. **Phase 1: Host Provisioning (`admin/host-bootstrap.sh`)**:
-   - Run from the cloned `zed-standards` repository (`~/Projects/zed-standards`).
+   - Run from the cloned `bag-of-parts` repository (`~/Projects/bag-of-parts`).
    - Installs or upgrades Jujutsu (`jj`) to the latest release via `admin/jj-install.py`.
    - Provisions modular `~/.bashrc.d/` directory and prompts before wiring the loader into `~/.bashrc`.
    - Drops `~/.bashrc.d/local-bin.bash` (PATH for `~/.local/bin`).
-   - Symlinks `~/.local/lib/dev-bootstrap` to `zed-standards/lib` for shared operational helpers.
-2. **Phase 2: Project Onboarding (`install.py --project <path>`)**:
-   - Run once per cloned or initialized repository:
+   - Symlinks `~/.local/lib/dev-bootstrap` to `bag-of-parts/lib/sh` for shared operational helpers.
+2. **Phase 2: Project Onboarding (each repo's own installer)**:
+   - Run once per cloned or initialized repository (no cross-repo linking):
      ```bash
      cd ~/Projects/<app>
-     ~/Projects/zed-standards/install.py --project .
+     ~/Projects/bag-of-skills/install.py --project .
+     ~/Projects/bag-of-parts/install.py --project .
      ```
-   - Automatically symlinks skills, links `AGENTS.md`, and updates `.git/info/exclude`.
+   - bag-of-skills links `.agents/skills` and `AGENTS.md`; bag-of-parts links `admin/dependencies.sh`; both update `.git/info/exclude`.
 
 ---
 
 ## 5. Shared Developer Platform Library (`~/.local/lib/dev-bootstrap`)
 
-To eliminate boilerplate duplication across administrative and operational scripts in multiple repositories, `zed-standards` provides a centralized procedural library:
+To eliminate boilerplate duplication across administrative and operational scripts in multiple repositories, `bag-of-parts` provides a centralized procedural library:
 
 ```text
-~/.local/lib/dev-bootstrap/ -> ~/Projects/zed-standards/lib/sh/
+~/.local/lib/dev-bootstrap/ -> ~/Projects/bag-of-parts/lib/sh/
 ├── lib-common.sh              # Single-line include loader for all modules
 ├── lib-platform.sh            # OS (linux/darwin) and CPU architecture (amd64, arm64, musl) detection
 ├── lib-site.sh                # Deterministic site selection (CLI $1 with interactive menu fallback)
@@ -119,7 +121,7 @@ To eliminate boilerplate duplication across administrative and operational scrip
 ├── lib-cidata.sh              # NoCloud Cloud-Init ISO generation helper
 └── lib-telemetry.sh           # Healthchecks.io & NTFY push notification alerting helpers
 
-~/.local/lib/python3.x/site-packages/dev_bootstrap.pth -> ~/Projects/zed-standards/lib/python/
+~/.local/lib/python3.x/site-packages/dev_bootstrap.pth -> ~/Projects/bag-of-parts/lib/python/
 └── dev_bootstrap/             # PEP 621 Python package (importable everywhere)
     ├── secret.py              # Diceware passphrase generator & proof-of-capture ceremony
     ├── site_profile.py        # Universal Stage 1 site profile manager & INI merge engine
@@ -139,7 +141,7 @@ SITE="$(resolve_site "${1:-}")"   # CLI arg or numbered menu
 
 ## 6. The Instruction Hierarchy: Lean Invariants vs. On-Demand Skill Bundles
 
-A key architectural evolution in `zed-standards` is the decoupling of **Universal Invariants** from **Executable Execution Bundles**:
+A key architectural evolution in the split is the decoupling of **Universal Invariants** (`bag-of-skills`) from **Executable Execution Bundles** (`bag-of-parts`):
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -171,8 +173,8 @@ A key architectural evolution in `zed-standards` is the decoupling of **Universa
 2. **Bundling Build & Packaging with the Pattern:**
    A skill must not be merely a conceptual description; it should bundle the exact build scripts, test runners, and installer recipes required to deliver that pattern.
 3. **Automated Distribution:**
-   `install.py` ensures that when a new capability or updated build recipe is introduced to `zed-standards/skills/`, every active repository immediately inherits it without manual synchronization.
-Because `~/.local/lib/dev-bootstrap` is a symlink to `zed-standards/lib`, improvements made to platform primitives are instantly available across all repositories on that host without running secondary deployment commands.
+   `bag-of-skills/install.py` ensures that when a new capability or updated build recipe is introduced to `bag-of-skills/skills/`, every active repository immediately inherits it without manual synchronization.
+Because `~/.local/lib/dev-bootstrap` is a symlink to `bag-of-parts/lib/sh`, improvements made to platform primitives are instantly available across all repositories on that host without running secondary deployment commands.
 
 ---
 

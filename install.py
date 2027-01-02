@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""
-Bag of Parts Developer Platform Library Installer
-Manages project workspace links, global configuration, and the shared dev-bootstrap library.
+"""Bag of Parts installer — stateless platform library and CLI placement.
+
+Bag of Parts is the runtime engine (lib/sh, lib/python/dev_bootstrap, admin/
+CLIs). This installer only places artifacts; it never touches live config
+(see the `admin-lifecycle` skill — use deploy.py for that).
+
+Skills and AGENTS.md are owned by bag-of-skills and its own install.py; this
+installer deliberately does not cross-link into that repository. If a project
+needs skills, run bag-of-skills' installer; a missing dependency is an
+explicit error, never a silent cross-repo reach.
 """
 
 from __future__ import annotations
@@ -9,91 +16,32 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
-SKILLS_DIR = (REPO_DIR.parent / "bag-of-skills" / "skills").resolve()
 LIB_DIR = REPO_DIR / "lib"
 SH_LIB_DIR = LIB_DIR / "sh"
 PY_LIB_DIR = LIB_DIR / "python"
-SOURCE_AGENTS = REPO_DIR / "AGENTS.md"
+
+# Registered in .gitignore (jj repos) or .git/info/exclude (git repos) when
+# linking admin/dependencies.sh into a project workspace.
+EXCLUDE_PATTERNS = [
+    ".agents/",
+    "AGENTS.md",
+    ".zed/",
+    "admin/dependencies.sh",
+    "STANDARDS-QUEUE.md",
+]
 
 
-def is_in_virtualenv() -> bool:
-    """Check if Python is running in a virtual environment."""
-    return hasattr(sys, "real_prefix") or (
-        hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix
-    )
+def _fail(message: str) -> int:
+    print(f"[-] Error: {message}", file=sys.stderr)
+    return 1
 
 
-def link_project(raw_target: Path | str = ".") -> int:
-    target_proj = Path(raw_target).resolve()
-    if not target_proj.is_dir():
-        print(
-            f"[-] Error: Project directory '{target_proj}' does not exist.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"[+] Linking Zed standards to project: {target_proj}")
-
-    # 1. Project Skills Directory (.agents/skills -> zed-standards/skills)
-    proj_agents_dir = target_proj / ".agents"
-    proj_skills = proj_agents_dir / "skills"
-    proj_agents_dir.mkdir(parents=True, exist_ok=True)
-
-    if proj_skills.is_symlink():
-        proj_skills.unlink()
-        proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
-        print(f"    [+] Refreshed skills symlink: .agents/skills -> {SKILLS_DIR}")
-    elif proj_skills.is_dir():
-        has_real_files = any(not item.is_symlink() for item in proj_skills.iterdir())
-        if has_real_files:
-            print(
-                "    [!] Warning: '.agents/skills' is a real directory containing non-symlink files."
-            )
-            print(
-                "        Move custom skills to 'skills/' or remove '.agents/skills' to upgrade."
-            )
-        else:
-            shutil.rmtree(proj_skills)
-            proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
-            print(
-                f"    [+] Migrated legacy directory to single symlink: .agents/skills -> {SKILLS_DIR}"
-            )
-    else:
-        proj_skills.symlink_to(SKILLS_DIR, target_is_directory=True)
-        print(f"    [+] Linked skills directory: .agents/skills -> {SKILLS_DIR}")
-
-    # 2. AGENTS.md (Non-destructive)
-    target_agents = target_proj / "AGENTS.md"
-    if target_agents.is_symlink():
-        target_agents.unlink()
-        target_agents.symlink_to(SOURCE_AGENTS)
-        print(f"    [+] Refreshed symlink: AGENTS.md -> {SOURCE_AGENTS}")
-    elif target_agents.exists():
-        print(
-            "    [!] Notice: Project has an existing AGENTS.md file (left untouched)."
-        )
-    else:
-        target_agents.symlink_to(SOURCE_AGENTS)
-        print(f"    [+] Linked AGENTS.md -> {SOURCE_AGENTS}")
-
-    # 3. Prevent Git / Jujutsu working-copy pollution
-    # In Jujutsu (.jj) repositories, unignored files are auto-snapshotted into
-    # commits. Register patterns in .gitignore when a .jj repo or a .gitignore
-    # already exists, and in .git/info/exclude when a .git repo exists.
-
-    EXCLUDE_PATTERNS = [
-        ".agents/",
-        "AGENTS.md",
-        ".zed/",
-        "admin/dependencies.sh",
-        "STANDARDS-QUEUE.md",
-    ]
-
+def _register_excludes(target_proj: Path) -> None:
     def _register(path: Path, label: str) -> None:
         existing_lines = (
             path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
@@ -101,140 +49,51 @@ def link_project(raw_target: Path | str = ".") -> int:
         new_entries = [e for e in EXCLUDE_PATTERNS if e not in existing_lines]
         if new_entries:
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as f:
+            with path.open("a", encoding="utf-8") as handle:
                 if existing_lines and existing_lines[-1].strip() != "":
-                    f.write("\n")
+                    handle.write("\n")
                 for entry in new_entries:
-                    f.write(f"{entry}\n")
+                    handle.write(f"{entry}\n")
                     print(f"    [+] Registered '{entry}' in {label}")
 
     if (target_proj / ".jj").is_dir() or (target_proj / ".gitignore").is_file():
         _register(target_proj / ".gitignore", ".gitignore")
-
     if (target_proj / ".git").is_dir():
         _register(target_proj / ".git" / "info" / "exclude", ".git/info/exclude")
 
-    # 4. Workstation & Platform Dependency Checker (admin/dependencies.sh)
-    if (target_proj / "admin").is_dir():
-        target_dep = target_proj / "admin" / "dependencies.sh"
-        source_dep = REPO_DIR / "admin" / "dependencies.sh"
-        if target_dep.is_symlink():
-            target_dep.unlink()
-            target_dep.symlink_to(source_dep)
-            print(f"    [+] Refreshed admin/dependencies.sh -> {source_dep}")
-        elif not target_dep.exists():
-            target_dep.symlink_to(source_dep)
-            print(f"    [+] Linked admin/dependencies.sh -> {source_dep}")
-
-    # 5. Run workstation dependency audit
-    dep_script = REPO_DIR / "admin" / "dependencies.sh"
-    if dep_script.is_file() and os.access(dep_script, os.X_OK):
-        print("    [*] Running workstation dependency audit...")
-        import subprocess
-
-        subprocess.run([str(dep_script), "--check"], check=False)
-
-    print(f"[+] Project setup complete for: {target_proj}")
-    return 0
-
-
-def clean_project(raw_target: Path | str = ".") -> int:
-    target_proj = Path(raw_target).resolve()
-    if not target_proj.is_dir():
-        print(
-            f"[-] Error: Project directory '{target_proj}' does not exist.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"[*] Cleaning zed-standards links from: {target_proj}")
-
-    def _points_to_standards(link: Path) -> bool:
-        """True only if the symlink target references this zed-standards repo."""
-        try:
-            target = os.readlink(link)
-        except OSError:
-            return False
-        return "zed-standards" in target
-
-    # 1. Safely remove AGENTS.md ONLY if it points to zed-standards
-    target_agents = target_proj / "AGENTS.md"
-    if target_agents.is_symlink():
-        if _points_to_standards(target_agents):
-            target_agents.unlink()
-            print("    [-] Removed zed-standards symlink: AGENTS.md")
-        else:
-            print(
-                f"    [=] Kept external symlink: AGENTS.md -> {os.readlink(target_agents)}"
-            )
-    elif target_agents.exists():
-        print("    [=] Kept project-native file: AGENTS.md")
-
-    # 2. Safely remove .agents/skills if it points to zed-standards
-    proj_skills = target_proj / ".agents" / "skills"
-    if proj_skills.is_symlink() and _points_to_standards(proj_skills):
-        proj_skills.unlink()
-        print("    [-] Removed zed-standards symlink: .agents/skills")
-    elif proj_skills.is_dir():
-        for item in sorted(proj_skills.iterdir()):
-            if item.is_symlink() and _points_to_standards(item):
-                item.unlink()
-                print(f"    [-] Removed zed-standards skill: {item.name}")
-
-    # 3. Safely remove admin/dependencies.sh if it points to zed-standards
-    target_dep = target_proj / "admin" / "dependencies.sh"
-    if target_dep.is_symlink() and _points_to_standards(target_dep):
-        target_dep.unlink()
-        print("    [-] Removed zed-standards symlink: admin/dependencies.sh")
-
-    try:
-        proj_skills.rmdir()
-        (target_proj / ".agents").rmdir()
-    except OSError:
-        pass
-
-    print(f"[+] Project cleanup complete for: {target_proj}")
-    return 0
-
 
 def link_lib_only() -> int:
+    """Install the shared platform library + CLI entrypoints into ~/.local."""
     user_lib_dir = Path.home() / ".local" / "lib"
     user_lib_dir.mkdir(parents=True, exist_ok=True)
     target_symlink = user_lib_dir / "dev-bootstrap"
 
-    print(
-        "[+] Installing dev-bootstrap shared platform library (Audience B / Headless)..."
-    )
+    print("[+] Installing dev-bootstrap shared platform library (headless)...")
 
-    # 1. Shell Library Link (~/.local/lib/dev-bootstrap -> zed-standards/lib/sh)
-    if target_symlink.is_symlink() or target_symlink.exists():
-        if target_symlink.is_symlink() or target_symlink.is_file():
-            target_symlink.unlink()
-        else:
-            shutil.rmtree(target_symlink)
-
+    # 1. Shell library link: ~/.local/lib/dev-bootstrap -> bag-of-parts/lib/sh
+    if target_symlink.is_symlink() or target_symlink.is_file():
+        target_symlink.unlink()
+    elif target_symlink.exists():
+        shutil.rmtree(target_symlink)
     target_symlink.symlink_to(SH_LIB_DIR, target_is_directory=True)
     print(f"    [+] Linked Bash library: {target_symlink} -> {SH_LIB_DIR}")
-    print("    Available Bash modules:")
-    for mod in sorted(SH_LIB_DIR.glob("lib-*.sh")):
-        print(f"      - {mod.name}")
+    for module in sorted(SH_LIB_DIR.glob("lib-*.sh")):
+        print(f"      - {module.name}")
 
-    # Clean up any legacy dev_bootstrap symlink
+    # Clean up any legacy dev_bootstrap symlink from older layouts
     legacy_py_symlink = user_lib_dir / "dev_bootstrap"
     if legacy_py_symlink.is_symlink():
         legacy_py_symlink.unlink()
 
-    # 2. Python Package Registration via user site-packages .pth file
+    # 2. Python package registration via user site-packages .pth file
     try:
         import site
 
         user_site = Path(site.getusersitepackages())
         user_site.mkdir(parents=True, exist_ok=True)
         pth_file = user_site / "dev_bootstrap.pth"
-        pth_content = f"{PY_LIB_DIR}\n"
-        # Atomic write: temp file in the same directory, then rename.
         pth_tmp = user_site / f".dev_bootstrap.pth.{os.getpid()}.tmp"
-        pth_tmp.write_text(pth_content, encoding="utf-8")
+        pth_tmp.write_text(f"{PY_LIB_DIR}\n", encoding="utf-8")
         os.replace(pth_tmp, pth_file)
         print(
             f"    [+] Registered Python package path (.pth): {pth_file} -> {PY_LIB_DIR}"
@@ -242,121 +101,162 @@ def link_lib_only() -> int:
     except (OSError, AttributeError, RuntimeError) as exc:
         print(f"    [!] Notice: could not register user site .pth file: {exc}")
 
-    # 3. Link user CLI utilities into ~/.local/bin
+    # 3. CLI utilities into ~/.local/bin
     user_bin = Path.home() / ".local" / "bin"
     user_bin.mkdir(parents=True, exist_ok=True)
 
-    diceware_cli = user_bin / "diceware"
-    diceware_src = PY_LIB_DIR / "dev_bootstrap" / "secret.py"
-    if diceware_src.is_file():
-        if diceware_cli.is_symlink() or diceware_cli.exists():
-            diceware_cli.unlink()
-        diceware_cli.symlink_to(diceware_src)
-        print(f"    [+] Linked CLI: {diceware_cli} -> {diceware_src}")
-
-    site_profile_cli = user_bin / "site-profile"
-    site_profile_src = PY_LIB_DIR / "dev_bootstrap" / "site_profile.py"
-    if site_profile_src.is_file():
-        if site_profile_cli.is_symlink() or site_profile_cli.exists():
-            site_profile_cli.unlink()
-        site_profile_cli.symlink_to(site_profile_src)
-        print(f"    [+] Linked CLI: {site_profile_cli} -> {site_profile_src}")
+    for cli_name, source in (
+        ("diceware", PY_LIB_DIR / "dev_bootstrap" / "secret.py"),
+        ("site-profile", PY_LIB_DIR / "dev_bootstrap" / "site_profile.py"),
+        ("target-switch", REPO_DIR / "admin" / "target-switch.sh"),
+    ):
+        if not source.is_file():
+            return _fail(
+                f"Expected CLI source missing: {source}. Incomplete bag-of-parts clone?"
+            )
+        cli_link = user_bin / cli_name
+        if cli_link.is_symlink() or cli_link.exists():
+            cli_link.unlink()
+        cli_link.symlink_to(source)
+        print(f"    [+] Linked CLI: {cli_link} -> {source}")
 
     print("[+] Platform library and Python package ready.")
     return 0
 
 
+def clean_lib_only() -> int:
+    """Remove the global artifacts link_lib_only created."""
+    home = Path.home()
+    repo_str = str(REPO_DIR)
+    removed = False
+
+    def _points_to_this_repo(link: Path) -> bool:
+        try:
+            return repo_str in os.readlink(link)
+        except OSError:
+            return False
+
+    lib_link = home / ".local" / "lib" / "dev-bootstrap"
+    if lib_link.is_symlink() and _points_to_this_repo(lib_link):
+        lib_link.unlink()
+        print(f"    [-] Removed symlink: {lib_link}")
+        removed = True
+
+    for cli_name in ("diceware", "site-profile", "target-switch"):
+        cli_link = home / ".local" / "bin" / cli_name
+        if cli_link.is_symlink() and _points_to_this_repo(cli_link):
+            cli_link.unlink()
+            print(f"    [-] Removed symlink: {cli_link}")
+            removed = True
+
+    try:
+        import site
+
+        pth_file = Path(site.getusersitepackages()) / "dev_bootstrap.pth"
+        if pth_file.is_file() and pth_file.read_text(encoding="utf-8").strip() == str(
+            PY_LIB_DIR
+        ):
+            pth_file.unlink()
+            print(f"    [-] Removed .pth registration: {pth_file}")
+            removed = True
+    except (OSError, AttributeError, RuntimeError):
+        pass
+
+    if not removed:
+        print("    [=] No bag-of-parts artifacts found.")
+    print("[+] Global library cleanup complete.")
+    return 0
+
+
+def link_project(raw_target: str = ".") -> int:
+    """Link only bag-of-parts-owned files into a project workspace:
+    admin/dependencies.sh. Skills/AGENTS.md belong to bag-of-skills."""
+    target_proj = Path(raw_target).resolve()
+    if not target_proj.is_dir():
+        return _fail(f"Project directory '{target_proj}' does not exist.")
+
+    print(f"[+] Linking bag-of-parts into project: {target_proj}")
+
+    # admin/dependencies.sh symlink (the only parts-owned project artifact)
+    if (target_proj / "admin").is_dir():
+        target_dep = target_proj / "admin" / "dependencies.sh"
+        source_dep = REPO_DIR / "admin" / "dependencies.sh"
+        if not source_dep.is_file():
+            return _fail(
+                f"Expected admin script missing: {source_dep} (incomplete clone?)"
+            )
+        if target_dep.is_symlink():
+            target_dep.unlink()
+            target_dep.symlink_to(source_dep)
+            print(f"    [+] Refreshed admin/dependencies.sh -> {source_dep}")
+        elif not target_dep.exists():
+            target_dep.symlink_to(source_dep)
+            print(f"    [+] Linked admin/dependencies.sh -> {source_dep}")
+        else:
+            print(
+                "    [!] Notice: admin/dependencies.sh exists as a real file (left untouched)."
+            )
+
+    _register_excludes(target_proj)
+
+    dep_script = REPO_DIR / "admin" / "dependencies.sh"
+    if dep_script.is_file() and os.access(dep_script, os.X_OK):
+        print("    [*] Running workstation dependency audit...")
+        subprocess.run([str(dep_script), "--check"], check=False)
+
+    print(f"[+] Project setup complete for: {target_proj}")
+    return 0
+
+
+def clean_project(raw_target: str = ".") -> int:
+    """Remove only symlinks that point back into this bag-of-parts repo."""
+    target_proj = Path(raw_target).resolve()
+    if not target_proj.is_dir():
+        return _fail(f"Project directory '{target_proj}' does not exist.")
+
+    def _points_to_this_repo(link: Path) -> bool:
+        try:
+            target = os.readlink(link)
+        except OSError:
+            return False
+        return "bag-of-parts" in target
+
+    print(f"[*] Cleaning bag-of-parts links from: {target_proj}")
+
+    target_dep = target_proj / "admin" / "dependencies.sh"
+    if target_dep.is_symlink() and _points_to_this_repo(target_dep):
+        target_dep.unlink()
+        print("    [-] Removed symlink: admin/dependencies.sh")
+    elif target_dep.exists():
+        print("    [=] Kept project-native file: admin/dependencies.sh")
+
+    print(f"[+] Project cleanup complete for: {target_proj}")
+    return 0
+
+
 def link_global() -> int:
-    raw_xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    xdg_config = (
-        Path(raw_xdg).expanduser().resolve() if raw_xdg else (Path.home() / ".config")
-    )
-    xdg_config.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(xdg_config, 0o700)
-    zed_config_dir = xdg_config / "zed"
-    zed_skills_dir = Path.home() / ".agents" / "skills"
+    """Full host setup: platform library + CLIs only. Skills/AGENTS.md are
+    installed by bag-of-skills' own installer — no cross-repo linking."""
+    print(f"[+] Global bag-of-parts install into: {Path.home()}")
+    result = link_lib_only()
+    if result != 0:
+        return result
 
-    print(f"[+] Bootstrapping Zed global standards to: {Path.home()}")
-    print(f"    Config dir: {zed_config_dir}")
-    print(f"    Skills dir: {zed_skills_dir}")
-
-    # 1. Global AGENTS.md
-    zed_config_dir.mkdir(parents=True, exist_ok=True)
-    global_agents = zed_config_dir / "AGENTS.md"
-    if global_agents.is_symlink():
-        global_agents.unlink()
-        global_agents.symlink_to(SOURCE_AGENTS)
-        print(f"    [+] Refreshed: {global_agents} -> {SOURCE_AGENTS}")
-    elif global_agents.exists():
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")  # noqa: UP017
-        bak_file = global_agents.with_name(f"AGENTS.md.bak.{ts}")
-        print(f"    [!] Notice: {global_agents} is an existing regular file.")
-        print(f"        Backing up to {bak_file.name} before replacing with symlink.")
-        shutil.copy2(global_agents, bak_file)
-        global_agents.unlink()
-        global_agents.symlink_to(SOURCE_AGENTS)
-        print(f"    [+] Linked: {global_agents} -> {SOURCE_AGENTS}")
-    else:
-        global_agents.symlink_to(SOURCE_AGENTS)
-        print(f"    [+] Linked: {global_agents} -> {SOURCE_AGENTS}")
-
-    # 2. Global Skills (~/.agents/skills/)
-    zed_skills_dir.mkdir(parents=True, exist_ok=True)
-    if SKILLS_DIR.is_dir():
-        for skill in sorted(SKILLS_DIR.iterdir()):
-            if not skill.is_dir():
-                continue
-            skill_name = skill.name
-            dest_skill = zed_skills_dir / skill_name
-
-            if dest_skill.is_symlink():
-                dest_skill.unlink()
-                dest_skill.symlink_to(skill, target_is_directory=True)
-                print(f"    [+] Refreshed skill: {dest_skill} -> {skill}")
-            elif dest_skill.exists():
-                print(
-                    f"    [!] Notice: {dest_skill} is a local directory (left untouched)."
-                )
-            else:
-                dest_skill.symlink_to(skill, target_is_directory=True)
-                print(f"    [+] Linked skill: {dest_skill} -> {skill}")
-
-    # 3. Shared Library (~/.local/lib/dev-bootstrap) and Python package
-    link_lib_only()
-
-    # 4. CLI Utilities (~/.local/bin/target-switch)
-    target_switch_src = REPO_DIR / "admin" / "target-switch.sh"
-    if target_switch_src.is_file():
-        user_bin_dir = Path.home() / ".local" / "bin"
-        user_bin_dir.mkdir(parents=True, exist_ok=True)
-        dest_bin = user_bin_dir / "target-switch"
-        if dest_bin.is_symlink() or dest_bin.exists():
-            dest_bin.unlink()
-        dest_bin.symlink_to(target_switch_src)
-        print(f"    [+] Linked CLI utility: {dest_bin} -> {target_switch_src}")
-
-    # 5. Check for client-remote architecture notice
     is_wsl = False
     proc_ver = Path("/proc/version")
     if proc_ver.is_file():
         is_wsl = (
             "microsoft" in proc_ver.read_text(encoding="utf-8", errors="ignore").lower()
         )
-
     if is_wsl or "SSH_CONNECTION" in os.environ:
         print()
-        print("====================================================================")
+        print("=" * 68)
         print(" [NOTICE] Remote / Client Architecture Detected")
-        print("====================================================================")
-        print(" If running Zed as a Windows client connecting to this Linux host,")
-        print(" the Windows client reads global configuration from:")
-        print(r"   - %APPDATA%\Zed\AGENTS.md")
-        print(r"   - %USERPROFILE%\.agents\skills\\")
-        print()
-        print(" Global Linux links (~/.config/zed) will not be visible to the client.")
-        print(" To enable these standards for your remote workspace, run:")
-        print("   ./install.py --project <path-to-workspace>")
-        print("====================================================================")
+        print("=" * 68)
+        print(" Global Linux links are not visible to a Windows Zed client.")
+        print(" To enable standards in a remote workspace, also run each repo's")
+        print(" installer with --project <path-to-workspace>.")
+        print("=" * 68)
 
     print("[+] Global installation complete.")
     return 0
@@ -364,16 +264,18 @@ def link_global() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Bag of Parts Developer Platform Library Installer",
+        description="Bag of Parts installer — platform library & CLI placement (stateless).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Profiles & Examples:
-  %(prog)s --project .                 # [Audience A] Link standards into current workspace
-  %(prog)s --project ~/Projects/my-app # [Audience A] Link into specific workspace
-  %(prog)s --all                       # [Audience A] Full host install (skills + AGENTS.md + library)
-  %(prog)s --lib-only                  # [Audience B] Headless server install (library only)
-  %(prog)s --python                    # Install Python packages in user-local space
-  %(prog)s --clean ~/Projects/my-app   # Safely unlink standards from a workspace
+  %(prog)s --project .                 # Link admin/dependencies.sh into current workspace
+  %(prog)s --project ~/Projects/my-app # Link into a specific workspace
+  %(prog)s --global                    # Full host install: library + CLIs into ~/.local
+  %(prog)s --lib-only                  # Headless server install (library + CLIs only)
+  %(prog)s --clean ~/Projects/my-app   # Remove bag-of-parts links from a workspace
+  %(prog)s --clean-global              # Remove global library/CLI artifacts
+
+Note: skills and AGENTS.md are installed by bag-of-skills/install.py, not here.
         """,
     )
 
@@ -384,16 +286,16 @@ Profiles & Examples:
         nargs="?",
         const=".",
         metavar="PATH",
-        help="Link skills and AGENTS.md into a project workspace (defaults to current directory).",
+        help="Link admin/dependencies.sh into a project workspace (default: cwd).",
     )
     group.add_argument(
-        "-a",
-        "--all",
         "-g",
         "--global",
+        "-a",
+        "--all",
         dest="global_install",
         action="store_true",
-        help="Full host setup: links skills, AGENTS.md, and platform library (~/.local/lib/dev-bootstrap).",
+        help="Full host setup: platform library and CLIs into ~/.local (no skills/AGENTS.md).",
     )
     group.add_argument(
         "-l",
@@ -401,13 +303,7 @@ Profiles & Examples:
         "--headless",
         dest="lib_only",
         action="store_true",
-        help="Install ONLY the shared platform library (~/.local/lib/dev-bootstrap) for headless servers or CI/CD.",
-    )
-    group.add_argument(
-        "--python",
-        dest="python_install",
-        action="store_true",
-        help="Install Python packages in user-local space (checks ensurepip, installs with --user flag).",
+        help="Headless server install: library + CLIs into ~/.local only.",
     )
     group.add_argument(
         "-c",
@@ -416,43 +312,37 @@ Profiles & Examples:
         nargs="?",
         const=".",
         metavar="PATH",
-        help="Safely remove zed-standards symlinks from a project workspace "
-        "without deleting native project files or non-standards skills.",
+        help="Remove bag-of-parts symlinks from a project workspace (default: cwd).",
     )
-
+    group.add_argument(
+        "--clean-global",
+        dest="clean_global",
+        action="store_true",
+        help="Remove the global ~/.local library/CLI artifacts.",
+    )
     parser.add_argument(
         "target_dir",
         nargs="?",
         metavar="TARGET_PATH",
-        help="Optional positional target directory (treated as --project <TARGET_PATH> if provided).",
+        help="Positional alias for --project <TARGET_PATH>.",
     )
 
     args = parser.parse_args()
 
-    # Route based on flags
-    if args.python_install:
-        return link_lib_only()
-    elif args.project is not None:
+    if args.project is not None:
         return link_project(args.project)
-    elif args.clean is not None:
-        return clean_project(args.clean)
-    elif args.lib_only:
-        return link_lib_only()
-    elif args.global_install:
+    if args.global_install:
         return link_global()
-    elif args.target_dir:
-        target_path = Path(args.target_dir)
-        if target_path.is_dir():
-            return link_project(target_path)
-        else:
-            print(
-                f"[-] Error: Directory '{args.target_dir}' does not exist.",
-                file=sys.stderr,
-            )
-            return 1
-    else:
-        parser.print_help()
-        return 0
+    if args.lib_only:
+        return link_lib_only()
+    if args.clean is not None:
+        return clean_project(args.clean)
+    if args.clean_global:
+        return clean_lib_only()
+    if args.target_dir:
+        return link_project(args.target_dir)
+    parser.print_help()
+    return 0
 
 
 if __name__ == "__main__":

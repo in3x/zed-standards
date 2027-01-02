@@ -13,9 +13,9 @@ Target machines only require the shared platform scripts (`lib/`), not AI agent 
 1. **Bootstrap Headless Only**: Run `./install.py --lib-only` on target machines. This wires `~/.local/lib/dev-bootstrap` without generating local agent skills or workspace hooks.
 2. **Strip Personal Links with `--clean`**: On any repository checked out on a remote machine, run:
    ```bash
-   ~/Projects/zed-standards/install.py --clean <path-to-repo>
+   ~/Projects/bag-of-skills/install.py --clean <path-to-repo>
    ```
-   This safely identifies and removes only symlinks pointing to `zed-standards` (`AGENTS.md`, `.agents/skills/*`), while preserving any project-native agent files or non-standards skills.
+   This safely identifies and removes only symlinks pointing to `bag-of-skills` (`AGENTS.md`, `.agents/skills`), while preserving any project-native agent files or skills.
 3. **Rely on `.gitignore`**: Because `.agents/`, `AGENTS.md`, and `.zed/` are ignored in `.gitignore`, target machines will never accidentally commit local editor state.
 
 ---
@@ -61,9 +61,9 @@ The Zed agent in WSL has 100% visibility into remote edits and can cherry-pick, 
 
 ---
 
-## 3. Direct SSH Deployment of `zed-standards` (LAN / Mesh)
+## 3. Direct SSH Deployment of the standards repos (LAN / Mesh)
 
-Instead of cloning `zed-standards` from GitHub on every remote test node, deploy it directly from WSL over SSH.
+Instead of cloning `bag-of-skills` and `bag-of-parts` from GitHub on every remote test node, deploy them directly from WSL over SSH.
 
 ### Why Avoid GitHub on Target Nodes
 * Eliminates the need to copy GitHub SSH keys or access tokens to ephemeral test nodes.
@@ -72,7 +72,7 @@ Instead of cloning `zed-standards` from GitHub on every remote test node, deploy
 
 ### One-Command Deployment from WSL
 
-Add this alias or helper script to WSL (`~/.bashrc.d/zed-standards.bash`):
+Add this alias or helper script to WSL (`~/.bashrc.d/deploy-standards.bash`):
 
 ```bash
 deploy-standards() {
@@ -82,14 +82,18 @@ deploy-standards() {
         return 1
     fi
 
-    echo "[*] Syncing zed-standards to $remote_host..."
+    echo "[*] Syncing bag-of-skills and bag-of-parts to $remote_host..."
     rsync -avz --delete \
         --exclude='.git' \
         --exclude='.jj' \
-        ~/Projects/zed-standards/ "${remote_host}:~/Projects/zed-standards/"
+        ~/Projects/bag-of-skills/ "${remote_host}:~/Projects/bag-of-skills/"
+    rsync -avz --delete \
+        --exclude='.git' \
+        --exclude='.jj' \
+        ~/Projects/bag-of-parts/ "${remote_host}:~/Projects/bag-of-parts/"
 
     echo "[*] Bootstrapping platform library on $remote_host..."
-    ssh "$remote_host" "bash ~/Projects/zed-standards/admin/host-bootstrap.sh --lib-only"
+    ssh "$remote_host" "bash ~/Projects/bag-of-parts/admin/host-bootstrap.sh --lib-only"
 }
 ```
 
@@ -98,14 +102,14 @@ deploy-standards() {
 ## 4. Recommended Action Plan & Daily Operating Procedure
 
 ### Phase A: Setup Target Nodes (One-Time)
-1. **Push `zed-standards` over SSH**:
+1. **Push the standards repos over SSH**:
    ```bash
    deploy-standards ubuntu@<remote-ip>
    ```
 2. **Clean Project Repositories**:
-   On the remote node, strip personal zed symlinks:
+   On the remote node, strip personal standards symlinks:
    ```bash
-   ~/Projects/zed-standards/install.py --clean ~/Projects/<project-name>
+   ~/Projects/bag-of-skills/install.py --clean ~/Projects/<project-name>
    ```
 3. **Register Peer Remote in WSL**:
    In your project on WSL:

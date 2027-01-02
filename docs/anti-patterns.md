@@ -1,6 +1,6 @@
 # Architectural & Operational Anti-Patterns
 
-This document logs rejected patterns, architectural traps, and false assumptions discovered across the `zed-standards` platform, along with the approved alternatives.
+This document logs rejected patterns, architectural traps, and false assumptions discovered across the `bag-of-skills` / `bag-of-parts` platform, along with the approved alternatives.
 
 ---
 
@@ -57,6 +57,6 @@ This document logs rejected patterns, architectural traps, and false assumptions
 
 ### 7. Routine VCS, Linting & Repo Syncs Inside Long Design Threads
 
-* **The Anti-Pattern:** Keeping a single high-cost reasoning thread (e.g., Gemini 3.8 Flash) alive across dozens of turns to execute routine `jj` snapshots, `ruff` formatting passes, small refactors, and `zed-standards` updates after the core logic is already written.
+* **The Anti-Pattern:** Keeping a single high-cost reasoning thread (e.g., Gemini 3.8 Flash) alive across dozens of turns to execute routine `jj` snapshots, `ruff` formatting passes, small refactors, and `bag-of-skills` / `bag-of-parts` updates after the core logic is already written.
 * **Why It Fails / Root Cause:** Agent loops re-send the entire accumulated conversation history on every tool call (`read_file`, `edit_file`, `jj status`). By turn 25–30, simple janitorial commands cost 10x–15x more in input tokens, and accumulated context noise degrades CLI accuracy on straightforward `jj` operations.
 * **The Approved Pattern / Alternative:** Capture mid-feature cleanups and rule improvements as one-line imperative bullets in `STANDARDS-QUEUE.md` (`queue standard: <details>`), finish the core logic in the design thread, then open a **fresh thread** on a fast, low-cost CLI model (Mistral Small 4) to drain the queue, run `ruff`, and execute `mark it` / `ship it`.

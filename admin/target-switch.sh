@@ -138,7 +138,7 @@ fi
 check_wsl_jj_version() {
     # Cache lives in the per-user XDG cache dir (never shared /tmp), is written
     # atomically (temp file + rename) with mode 0600.
-    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zed-standards"
+    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/bag-of-parts"
     local cache_file="$cache_dir/jj-latest-tag.cache"
     local latest_tag=""
     local current_ver=""

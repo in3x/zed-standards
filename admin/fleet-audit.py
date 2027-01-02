@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only audit of project compliance with the Zed Engineering Standards."""
+"""Read-only audit of project compliance with the bag-of-parts / bag-of-skills standards."""
 
 import argparse
 import os
@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 STANDARDS_ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_SKILLS = STANDARDS_ROOT / "skills"
-SKIP_PROJECT = "zed-standards"
+EXPECTED_SKILLS = (STANDARDS_ROOT.parent / "bag-of-skills" / "skills").resolve()
+SKIP_PROJECTS = {"zed-standards", "bag-of-parts", "bag-of-skills"}
 VCS_DIRS = {".git", ".jj"}
 WALK_SKIP_DIRS = {
     ".agents",
@@ -63,7 +63,7 @@ REMINDER = """==================================================================
 Paste the following into a fresh thread in the target repository:
 ----------------------------------------------------------------------
 You are a precision coding agent. Bring this repository up to the current
-zed-standards baseline for XDG configuration and global site-profile:
+bag-of-skills / bag-of-parts baseline for XDG configuration and global site-profile:
 
 1. Remove legacy in-repo site-profile wrappers:
    rm -f admin/site-profile.sh admin/site-profile.py admin/merge-toml.py
@@ -75,9 +75,10 @@ zed-standards baseline for XDG configuration and global site-profile:
    site-profile -p
    site-profile -v
 
-4. Run the standards installer to link skills, AGENTS.md, and register
-   gitignore patterns (handles legacy directory migration automatically):
-   /home/eric/Projects/zed-standards/install.py --project .
+4. Run the installers to link skills, AGENTS.md, and register gitignore
+   patterns (each repo installs only its own files):
+   /home/eric/Projects/bag-of-skills/install.py --project .
+   /home/eric/Projects/bag-of-parts/install.py --project .
 5. Run /home/eric/.local/bin/ruff check --fix . and format if Python files changed.
 ----------------------------------------------------------------------
 """
@@ -107,7 +108,7 @@ def discover_projects(search_dir: Path) -> list[Path]:
     """Find child repositories without descending into their worktrees."""
     projects: list[Path] = []
     for child in sorted(search_dir.iterdir()):
-        if not child.is_dir() or child.name == SKIP_PROJECT:
+        if not child.is_dir() or child.name in SKIP_PROJECTS:
             continue
         if any((child / vcs_dir).is_dir() for vcs_dir in VCS_DIRS):
             projects.append(child)
@@ -501,7 +502,7 @@ def print_table(rows: list[dict[str, str]]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Read-only audit of ~/Projects for Zed Engineering Standards compliance."
+        description="Read-only audit of ~/Projects for bag-of-skills / bag-of-parts standards compliance."
     )
     parser.add_argument(
         "--dir",

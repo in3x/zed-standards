@@ -16,7 +16,7 @@ Anyone with an LLM can generate code. But speed without engineering discipline p
 Software should never rely on folklore, hidden developer state, or unwritten conventions in someone's head. If the primary author gets hit by a bus tomorrow, another engineer—or an AI agent—must be able to open any project, understand its topology, configure it deterministically, and operate it safely.
 
 ### 2. Beyond Naive Code Generation: Standards that Scale
-Rather than letting AI agents guess or reinvent arbitrary patterns on every prompt, `zed-standards` provides modular, executable **Agent Skills** and shared platform libraries that encode battle-tested engineering axioms:
+Rather than letting AI agents guess or reinvent arbitrary patterns on every prompt, `bag-of-skills` provides modular **Agent Skills** and `bag-of-parts` provides the shared platform libraries that encode battle-tested engineering axioms:
 
 * **Zero-Magic Configuration**: The two-stage configuration pattern (`conf/` upstream templates $\rightarrow$ `site-conf/<site>/` concrete profiles) eliminates hostname guessing, hidden state files, and environment variable side effects. A CLI argument (`$1`) always wins, with an interactive numbered menu fallback.
 * **Institutional Memory via Anti-Patterns**: Architectural dead ends and rejected approaches are cataloged in [`docs/anti-patterns.md`](docs/anti-patterns.md) so neither human engineers nor coding agents repeat past mistakes.
@@ -55,13 +55,16 @@ Clone the repository and run the full local installer:
 
 ```bash
 mkdir -p ~/Projects
-git clone git@github.com:in3x/zed-standards.git ~/Projects/zed-standards
-cd ~/Projects/zed-standards
+git clone git@github.com:in3x/bag-of-skills.git ~/Projects/bag-of-skills
+git clone git@github.com:in3x/bag-of-parts.git ~/Projects/bag-of-parts
 
-# Links global skills (~/.agents/skills), AGENTS.md (~/.config/zed), and platform library (~/.local/lib/dev-bootstrap)
-./install.py --all
+# bag-of-skills links global skills (~/.agents/skills) and AGENTS.md (~/.config/zed)
+~/Projects/bag-of-skills/install.py --global
+
+# bag-of-parts links the platform library and CLIs (~/.local/lib/dev-bootstrap, ~/.local/bin)
+cd ~/Projects/bag-of-parts && ./install.py --global
 ```
-*(See [`install.py` CLI Reference](#installpy) for all flags and options)*
+*(See each repo's installer reference for all flags; each installer only installs its own files)*
 
 ---
 
@@ -73,8 +76,8 @@ Because the Windows Zed client does not read global paths on the remote Linux ho
 1. **Bootstrap the Dev Host / WSL** (executed once locally on the remote Linux VM / WSL):
    ```bash
    mkdir -p ~/Projects
-   git clone git@github.com:in3x/zed-standards.git ~/Projects/zed-standards
-   bash ~/Projects/zed-standards/admin/host-bootstrap.sh
+   git clone git@github.com:in3x/bag-of-parts.git ~/Projects/bag-of-parts
+   bash ~/Projects/bag-of-parts/admin/host-bootstrap.sh
    source ~/.bashrc
    ```
    *(See [`admin/host-bootstrap.sh` Reference](#adminhost-bootstrapsh) for details)*
@@ -82,10 +85,11 @@ Because the Windows Zed client does not read global paths on the remote Linux ho
 2. **Onboard Any Project Workspace** (executed in each cloned project):
    ```bash
    cd ~/Projects/my-app
-   ~/Projects/zed-standards/install.py --project .
+   ~/Projects/bag-of-skills/install.py --project .
+   ~/Projects/bag-of-parts/install.py --project .
    ```
-   This links `.agents/skills` and `AGENTS.md` and keeps working copies clean via `.git/info/exclude` or `.gitignore`.  
-   *(To unlink: `~/Projects/zed-standards/install.py --clean .` — see [`install.py` Reference](#installpy))*
+   bag-of-skills links `.agents/skills` and `AGENTS.md`; bag-of-parts links `admin/dependencies.sh`. Both keep working copies clean via `.git/info/exclude` or `.gitignore`.  
+   *(To unlink: run each repo's installer with `--clean .`)**
 
 ---
 
@@ -107,13 +111,13 @@ When developing on a Dev Host (e.g. Ubuntu or WSL), but targeting deployment and
 ```
 
 1. **Initialize the Target Node (Platform Library Setup)**:
-   From your Dev Host (WSL), push `zed-standards` and run the headless bootstrap remotely:
+   From your Dev Host (WSL), push `bag-of-parts` and run the headless bootstrap remotely:
    ```bash
-   # 1. Sync zed-standards to the target node
-   rsync -avz --exclude='.git' --exclude='.jj' ~/Projects/zed-standards/ target-node:~/Projects/zed-standards/
+   # 1. Sync bag-of-parts to the target node
+   rsync -avz --exclude='.git' --exclude='.jj' ~/Projects/bag-of-parts/ target-node:~/Projects/bag-of-parts/
 
    # 2. Wire ~/.local/lib/dev-bootstrap on the target node
-   ssh target-node "bash ~/Projects/zed-standards/admin/host-bootstrap.sh --lib-only"
+   ssh target-node "bash ~/Projects/bag-of-parts/admin/host-bootstrap.sh --lib-only"
    ```
 
 2. **Sync Project Code to the Target Node**:
@@ -162,7 +166,7 @@ bash ./admin/host-bootstrap.sh --lib-only
 Comprehensive documentation for all executable tools provided by this repository.
 
 ### `install.py`
-The primary linker and environment provisioning entry point. Used for onboarding project workspaces, installing global standards, auditing dependencies, or deploying the shared platform library.
+The bag-of-parts installer: stateless placement of the platform library and CLI entrypoints. For project workspaces it links only `admin/dependencies.sh` (skills and AGENTS.md belong to `bag-of-skills/install.py`). For stateful config migration use [`deploy.py`](#deploypy).
 
 **Usage:**
 ```bash
@@ -172,10 +176,11 @@ The primary linker and environment provisioning entry point. Used for onboarding
 **Options & Flags:**
 | Option | Profile | Description |
 | :--- | :--- | :--- |
-| `-p, --project <path>` | **Audience A** | Links `.agents/skills` and `AGENTS.md` into the specified project workspace. Links `admin/dependencies.sh` and runs a pre-flight dependency audit. Registers exclusions in `.git/info/exclude` (or `.gitignore` for Jujutsu). Defaults to `.` if `<path>` is omitted. |
-| `-a, --all, -g, --global` | **Audience A** | Full host install: links global skills to `~/.agents/skills`, `AGENTS.md` to `~/.config/zed`, and the shared platform library to `~/.local/lib/dev-bootstrap`. |
-| `-l, --lib-only, --headless` | **Audience B** | Headless server install: links **only** the shared platform library to `~/.local/lib/dev-bootstrap`. Omits editor skills and AI prompts entirely. |
-| `-c, --clean <path>` | Maintenance | Safely unlinks `zed-standards` symlinks (`.agents/skills`, `AGENTS.md`, and `admin/dependencies.sh`) from a project workspace while strictly preserving any project-authored files. Defaults to `.`. |
+| `-p, --project <path>` | **Audience A** | Links `admin/dependencies.sh` into the specified project workspace and runs a pre-flight dependency audit. Registers exclusions in `.git/info/exclude` (or `.gitignore` for Jujutsu). Defaults to `.` if `<path>` is omitted. Skills/AGENTS.md are linked by `bag-of-skills/install.py`, not here. |
+| `-g, --global, -a, --all` | **Audience A** | Full host install of bag-of-parts only: platform library to `~/.local/lib/dev-bootstrap` and CLIs to `~/.local/bin`. |
+| `-l, --lib-only, --headless` | **Audience B** | Headless server install: links **only** the shared platform library and CLIs into `~/.local`. Omits editor skills and AI prompts entirely. |
+| `-c, --clean <path>` | Maintenance | Safely unlinks `bag-of-parts` symlinks (`admin/dependencies.sh`) from a project workspace while strictly preserving any project-authored files. Defaults to `.`. |
+| `--clean-global` | Maintenance | Removes the global `~/.local/lib/dev-bootstrap` symlink, CLI symlinks, and the `dev_bootstrap.pth` registration. |
 | `-h, --help` | General | Displays usage help and examples. |
 
 **Examples:**
@@ -189,8 +194,11 @@ The primary linker and environment provisioning entry point. Used for onboarding
 # Headless server library setup:
 ./install.py --lib-only
 
-# Safely unlink standards from a project:
+# Safely unlink bag-of-parts from a project:
 ./install.py --clean ~/Projects/my-app
+
+# Remove global library/CLI artifacts:
+./install.py --clean-global
 ```
 
 ---
@@ -218,7 +226,7 @@ Manages the floating `target` remote for Jujutsu (`jj`), switches test hosts, sy
 
 **Usage:**
 ```bash
-~/Projects/zed-standards/admin/target-switch.sh [OPTIONS] [USER@][TARGET_HOST]
+~/Projects/bag-of-parts/admin/target-switch.sh [OPTIONS] [USER@][TARGET_HOST]
 ```
 
 **Options & Flags:**
@@ -239,7 +247,7 @@ Prepares a target Linux machine (VM, remote dev server, or physical host) by ins
 
 **Usage:**
 ```bash
-bash ~/Projects/zed-standards/admin/host-bootstrap.sh [OPTIONS] [JJ_OPTIONS]
+bash ~/Projects/bag-of-parts/admin/host-bootstrap.sh [OPTIONS] [JJ_OPTIONS]
 ```
 
 **Options & Modes:**
@@ -303,8 +311,19 @@ Instead of confusing 3-number SemVer, templates and tools use a simple two-numbe
 
 ---
 
+### `deploy.py`
+Stateful deployer implementing the `admin-lifecycle` standard: `deploy --migrate <app>` creates a timestamped `0600` backup, merges the `conf/` template skeleton with the authoritative on-disk config via `dev_bootstrap.merge`, advances `schema_version`, and restarts the service. `install.py` only places artifacts and runs a pre-flight schema audit; daemons/CLIs fail closed (exit 2) on a stale schema via `dev_bootstrap.schema`.
+
+**Usage:**
+```bash
+./deploy.py --migrate <app> [--config PATH] [--template PATH] [--service UNIT] [--no-restart]
+./deploy.py <app> --audit-only   # Pre-flight schema audit; changes nothing
+```
+
+---
+
 ### `admin/fleet-audit.py`
-Audits projects in `~/Projects` for compliance with Zed Engineering Standards (symlinked skills, external XDG site configurations, zero in-repo secrets, and global `site-profile` usage).
+Audits projects in `~/Projects` for compliance with the bag-of-skills / bag-of-parts standards (symlinked skills, external XDG site configurations, zero in-repo secrets, and global `site-profile` usage).
 
 **Usage:**
 ```bash
@@ -352,16 +371,16 @@ A single-purpose installer and auto-upgrader for Jujutsu (`jj`). Queries the Git
 7. **Deferred Technical Debt Tracking (`PROBLEMS-FOR-FUTURE-ME.md`)**: Repositories maintain an explicit, top-level dated log (`PROBLEMS-FOR-FUTURE-ME.md`) capturing intentional technical debt, transition workarounds, and future cleanup triggers directly alongside the codebase.
 8. **Workstation Dependency Auditing (`admin/dependencies.sh`)**: Maintains a strict boundary between target runtime artifacts (zero-dependency, stdlib only) and workstation developer tooling (managed user-mode tools: `tomlkit`, `ruff`, `jj`, `xorriso`).
 9. **Epoch-Sequence Versioning (`MAJOR.SEQUENCE`)**: Tools, skills, and config templates avoid 3-tier SemVer bikeshedding with a pragmatic two-number schema (`MAJOR.SEQUENCE`, e.g. `1.4`). Same major means backward-compatible unattended updates; bumped major signals a breaking boundary requiring human review.
-10. **Token Efficiency & Hybrid AI Workflow**: The "Director & Actor" model eliminates token anxiety: flat-rate subscriptions (e.g. Gemini on Windows) handle open-ended ideation and documentation for $0 incremental cost, while pay-per-token models (`codestral-latest` in Zed/WSL) handle surgical code execution and commits. See [`docs/token-efficiency-guide.md`](docs/token-efficiency-guide.md).
+**Token Efficiency & Hybrid AI Workflow**: The "Director & Actor" model eliminates token anxiety: flat-rate subscriptions handle open-ended ideation and documentation at no extra cost, while usage-metered models handle surgical code execution and commits. See [`docs/token-efficiency-guide.md`](docs/token-efficiency-guide.md).
 
 ---
 
 ## Repository Contents
 
 ```text
-zed-standards/
-├── AGENTS.md                  # Personal engineering standards & architectural axioms
-├── install.py                 # Primary linker script (Python stdlib, executable)
+bag-of-parts/
+├── install.py                 # Stateless installer: platform library + CLIs (Python stdlib)
+├── deploy.py                  # Stateful deployer: --migrate with backups, merge, schema gate
 ├── admin/
 │   ├── dependencies.sh        # Workstation & platform dependency auditor & user installer
 │   ├── fleet-audit.py         # Multi-project standards compliance auditor (Python)
@@ -389,6 +408,7 @@ zed-standards/
 │           ├── __init__.py
 │           ├── paths.py       # Repo discovery, project naming, and XDG base paths
 │           ├── security.py    # chmod/chown enforcement, secure_write, atomic backups
+│           ├── schema.py      # Fail-closed schema_version startup gate (exit 2 on stale schema)
 │           ├── merge.py       # Comment-preserving INI/TOML line merge engine
 │           ├── migration.py   # Legacy credential scanner, extraction, and line removal
 │           ├── archive.py     # 0600 backup tarball creation, inspection, and restore
@@ -399,19 +419,11 @@ zed-standards/
 │   ├── design.md                      # Client/remote architecture and distribution design notes
 │   ├── anti-patterns.md               # Catalog of rejected patterns, traps, and approved alternatives
 │   └── remote-development-workflow.md # Peer Jujutsu sync & direct SSH deployment workflow
-├── skills/
-│   ├── package-scaffolding/       # Standard directory layout, zipapp build bundle, root vs. user mode
-│   ├── site-conf-pattern/         # Site-specific profile isolation & two-stage merge bundle
-│   ├── vm-provisioner-pattern/    # Hypervisor-modular VM provisioning, 2/3-layer model, clean-slate testing
-│   ├── script-conventions/        # Bash script naming, templates, ~/.bashrc.d provisioning
-│   ├── python-script-conventions/ # Python script structure, PEP 723, CLI/menu site selection
-│   ├── json-config-pattern/       # JSON configuration templates, jq/Python deep merges
-│   ├── yaml-config-pattern/       # YAML templates, comment preservation, yq/ruamel.yaml
-│   ├── toml-config-pattern/       # TOML configuration tables, tomlkit/tomllib patterns
-│   └── soml-config-pattern/       # SOML (Sindre's Objectively Marvelous Language) conventions
 ├── PROBLEMS-FOR-FUTURE-ME.md      # Dated log tracking deferred technical debt and cleanup triggers
 └── README.md
 ```
+
+Agent skills (`skills/`) and `AGENTS.md` live in the sibling [`bag-of-skills`](https://github.com/in3x/bag-of-skills) repository and are linked per-project by `bag-of-skills/install.py`.
 
 ---
 

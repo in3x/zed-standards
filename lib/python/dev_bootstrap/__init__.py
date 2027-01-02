@@ -5,7 +5,7 @@ Exposes core modules for secrets/diceware, site profiles, and workstation automa
 
 from __future__ import annotations
 
-from . import archive, merge, migration, paths, secret, security, site_profile
+from . import archive, merge, migration, paths, schema, secret, security, site_profile
 
 __version__ = "1.4"
 
@@ -15,6 +15,7 @@ __all__ = [
     "merge",
     "migration",
     "paths",
+    "schema",
     "secret",
     "security",
     "site_profile",

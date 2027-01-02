@@ -160,8 +160,8 @@ fi
 EOF
     echo "[+] Created PATH drop-in: $bin_dropin"
 
-    # Clean up any legacy zed-standards.bash drop-in
-    rm -f "${bashrc_d}/zed-standards.bash"
+    # Clean up any legacy zed-standards.bash / bag-of-parts.bash drop-ins
+    rm -f "${bashrc_d}/zed-standards.bash" "${bashrc_d}/bag-of-parts.bash"
 }
 
 ensure_bashrc_d_loader
@@ -255,7 +255,9 @@ else
     echo "    Next steps:"
     echo "    1. Run: source ~/.bashrc (or reopen terminal)"
     echo "    2. Clone your development repositories into ~/Projects/<app>"
-    echo "    3. Link standards into any workspace:"
-    echo "       cd ~/Projects/<app> && ${REPO_ROOT}/install.py --project ."
+    echo "    3. Link skills and parts into any workspace (each installs its own files):"
+    echo "       cd ~/Projects/<app>"
+    echo "       ~/Projects/bag-of-skills/install.py --project ."
+    echo "       ~/Projects/bag-of-parts/install.py --project ."
 fi
 echo "===================================================================="

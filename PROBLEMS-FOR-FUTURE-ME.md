@@ -1,12 +1,12 @@
 # Problems for Future Me
 
-This file tracks deferred technical debt, transition migrations, and future cleanups for `zed-standards`.
+This file tracks deferred technical debt, transition migrations, and future cleanups for `bag-of-parts` / `bag-of-skills`.
 
 ---
 
 ### [2026-12-08] Remove Legacy Migration Checks for `.agents/skills` Symlink
 
-- **Issue**: `install.sh` currently contains legacy detection and migration logic for upgrading `.agents/skills` from a real directory of individual symlinks to a single directory symlink (`.agents/skills -> zed-standards/skills`).
+- **Issue**: the legacy `install.sh` contained detection and migration logic for upgrading `.agents/skills` from a real directory of individual symlinks to a single directory symlink (`.agents/skills -> bag-of-skills/skills`).
 - **Why Deferred**: Repositories are echoed across multiple workstations and test hosts that haven't all executed the new `install.sh` yet.
 - **Action for Future Me**: Once all active repositories and mirrored machines have been migrated to the single directory symlink model, simplify `install.py` by removing the legacy directory inspection loop.
 
@@ -16,10 +16,10 @@ This file tracks deferred technical debt, transition migrations, and future clea
 
 - **Resolution**: Successfully split into `bag-of-skills` (spec/markdown skills layer) and `bag-of-parts` (runtime tooling/libraries).
 
-- **Issue**: `zed-standards` is acting both as an architectural specification/skills repo and as a hard runtime dependency containing executable Python/Bash tooling (`site-profile`, `target-switch`, `diceware`, `fleet-audit`, `lib/sh`).
-- **Context & Vision**: Separate the repository into two distinct domains:
-  1. `zed-standards` (Specification Layer): Pure documentation, markdown agent skills, and `AGENTS.md` guidelines.
-  2. `zed-platform` or `zed-core` (Runtime Engine): The shared Python and Bash tooling installed globally into `~/.local/bin` and `~/.local/lib`.
+- **Issue**: the old `zed-standards` repo acted both as an architectural specification/skills repo and as a hard runtime dependency containing executable Python/Bash tooling (`site-profile`, `target-switch`, `diceware`, `fleet-audit`, `lib/sh`).
+- **Context & Vision**: Split into two distinct domains, now implemented:
+  1. `bag-of-skills` (Specification Layer): Pure documentation, markdown agent skills, and `AGENTS.md` guidelines, with its own `install.py` for linking.
+  2. `bag-of-parts` (Runtime Engine): The shared Python and Bash tooling installed globally into `~/.local/bin` and `~/.local/lib`.
 - **Why Deferred**: Core tools are currently stable and working via symlinks in `~/.local/bin`.
 - **Trigger for Future Me**: When additional shared daemons or libraries are added, or when packaging `zed-platform` as a formal pipx / zipapp package.
 
@@ -43,5 +43,12 @@ This file tracks deferred technical debt, transition migrations, and future clea
      - Daemons and CLI entrypoints must validate `SCHEMA_VERSION` on startup.
      - If on-disk schema version < runtime required schema version, the process refuses to start, logs an actionable fatal error, and exits immediately (`sys.exit(2)`).
      - This gate foolproofs the pipeline: distracted operators or automated tools cannot accidentally run against stale/unmigrated data or skip migration steps.
-- **Why Deferred**: Immediate surgical patches are in place for `updates-notify`; formalizing this lifecycle is part of the planned platform tooling refactor in `zed-standards`.
-- **Trigger for Future Me**: When implementing the universal merge framework in `dev_bootstrap` and refactoring `deploy.sh` across fleet repositories.
+- **Why Deferred**: Immediate surgical patches are in place for `updates-notify`; formalizing this lifecycle is part of the planned platform tooling refactor in `bag-of-parts`.
+- **Trigger for Future Me**: When implementing the universal merge framework in `dev_bootstrap` and refactoring `deploy.py` across fleet repositories.
+
+---
+
+### [2027-01-02] Synchronize the updates-notify deploy/merge with the bag-of-parts lifecycle standard
+
+- **Issue**: `updates-notify` has a partial in-repo update of its `deploy.sh` / config merge (`src/updates_notify/deploy_config.py`, `tests/test_reboot_config.py`) that predates the split. It has not been synced down to the `admin-lifecycle` standard yet.
+- **Action for Future Me**: Rework `updates-notify`'s `deploy.sh` so that `install` only places artifacts, `deploy --migrate` performs the timestamped-0600-backup + `dev_bootstrap.merge` + `schema_version` advancement + service restart, and its CLIs/daemon gate on `dev_bootstrap.schema.assert_schema_current` (exit 2 on stale schema). Then drop the in-repo partial implementation.
