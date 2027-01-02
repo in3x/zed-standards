@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Zed Standards & Developer Platform Library Installer
+Bag of Parts Developer Platform Library Installer
 Manages project workspace links, global configuration, and the shared dev-bootstrap library.
 """
 
@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
-SKILLS_DIR = REPO_DIR / "skills"
+SKILLS_DIR = (REPO_DIR.parent / "bag-of-skills" / "skills").resolve()
 LIB_DIR = REPO_DIR / "lib"
 SH_LIB_DIR = LIB_DIR / "sh"
 PY_LIB_DIR = LIB_DIR / "python"
@@ -364,7 +364,7 @@ def link_global() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Zed Standards & Developer Platform Library Installer",
+        description="Bag of Parts Developer Platform Library Installer",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Profiles & Examples:

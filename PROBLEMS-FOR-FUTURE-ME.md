@@ -12,7 +12,9 @@ This file tracks deferred technical debt, transition migrations, and future clea
 
 ---
 
-### [2026-12-25] Split zed-standards into Policy/Skills Spec vs. Runtime Platform Tooling
+### [2026-12-25] Split zed-standards into Policy/Skills Spec vs. Runtime Platform Tooling — [RESOLVED 2027-01-02]
+
+- **Resolution**: Successfully split into `bag-of-skills` (spec/markdown skills layer) and `bag-of-parts` (runtime tooling/libraries).
 
 - **Issue**: `zed-standards` is acting both as an architectural specification/skills repo and as a hard runtime dependency containing executable Python/Bash tooling (`site-profile`, `target-switch`, `diceware`, `fleet-audit`, `lib/sh`).
 - **Context & Vision**: Separate the repository into two distinct domains:

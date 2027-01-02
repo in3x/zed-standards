@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 README_MD = REPO_ROOT / "README.md"
 DOCS_DIR = REPO_ROOT / "docs"
-SKILLS_DIR = REPO_ROOT / "skills"
+SKILLS_DIR = (REPO_ROOT.parent / "bag-of-skills" / "skills").resolve()
 WORDLIST = REPO_ROOT / "lib/python/dev_bootstrap/wordlists/eff-large-words.txt"
 
 SKILL_LINK_RE = re.compile(r"\]\((?:\./)?(\.agents/skills/[^)\s]+)\)")

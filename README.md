@@ -1,4 +1,4 @@
-# Zed Standards & Developer Platform Library
+# Bag of Parts (`bag-of-parts`)
 
 A centralized repository serving two complementary purposes:
 1. **AI Agent Standards & Skills**: Personal engineering standards, architectural axioms, and modular agent skills for use across projects in the Zed editor.
